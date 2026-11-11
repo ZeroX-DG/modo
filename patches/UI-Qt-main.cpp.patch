@@ -1,0 +1,31 @@
+diff --git a/ladybird/UI/Qt/main.cpp b/ladybird/UI/Qt/main.cpp
+index 772f7ece48a..02940e821a0 100644
+--- a/ladybird/UI/Qt/main.cpp
++++ b/ladybird/UI/Qt/main.cpp
+@@ -13,7 +13,7 @@
+ #include <LibWebView/URL.h>
+ #include <LibWebView/Utilities.h>
+ #include <UI/Qt/Application.h>
+-#include <UI/Qt/BrowserWindow.h>
++#include <UI/BrowserWindow.h>
+ #include <UI/Qt/ChromeStyle.h>
+ #include <UI/Qt/SystemAppearance.h>
+ #if defined(LADYBIRD_QT_HAVE_POSITIONING)
+@@ -77,7 +77,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+ 
+         app->on_open_file = [&](auto const& file_url) {
+             if (auto* window = app->non_private_window_if_any()) {
+-                auto& tab = window->new_tab_from_url(file_url, Web::HTML::ActivateTab::Yes, Ladybird::BrowserWindow::TabLocation::end());
++                auto& tab = window->new_tab_from_url(file_url, Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::end());
+                 tab.set_url_is_hidden(false);
+                 auto& view = tab.view();
+ #if defined(AK_OS_MACOS)
+@@ -105,7 +105,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+ 
+             auto& window = *app->active_window_if_any();
+             for (size_t i = 0; i < urls.size(); ++i) {
+-                window.new_tab_from_url(urls[i], (i == 0) ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, Ladybird::BrowserWindow::TabLocation::end());
++                window.new_tab_from_url(urls[i], (i == 0) ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, Modo::BrowserWindow::TabLocation::end());
+             }
+             window.show();
+             window.activateWindow();

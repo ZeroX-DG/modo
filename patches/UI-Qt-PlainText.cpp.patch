@@ -1,0 +1,22 @@
+diff --git a/ladybird/UI/Qt/PlainText.cpp b/ladybird/UI/Qt/PlainText.cpp
+index fd2e66c33bd..c0c606e1973 100644
+--- a/ladybird/UI/Qt/PlainText.cpp
++++ b/ladybird/UI/Qt/PlainText.cpp
+@@ -8,7 +8,7 @@
+ #include <AK/TypeCasts.h>
+ #include <UI/Qt/ChromeStyle.h>
+ #include <UI/Qt/PlainText.h>
+-#include <UI/Qt/TabBar.h>
++#include <UI/TabBar.h>
+ #include <UI/Qt/Theme.h>
+ 
+ #include <QAbstractItemView>
+@@ -353,7 +353,7 @@ void hide_tooltip()
+ 
+ static Optional<ToolTipContent> tooltip_at(QWidget& widget, QPoint position)
+ {
+-    if (auto* tab_bar = as_if<TabBar>(&widget)) {
++    if (auto* tab_bar = as_if<Modo::TabBar>(&widget)) {
+         if (auto content = tab_bar->tooltip_at(position); content.has_value())
+             return content;
+     }

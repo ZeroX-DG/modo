@@ -1,0 +1,98 @@
+diff --git a/ladybird/UI/Qt/Tab.cpp b/ladybird/UI/Qt/Tab.cpp
+index e0e5556f7c4..cd9f3c33a06 100644
+--- a/ladybird/UI/Qt/Tab.cpp
++++ b/ladybird/UI/Qt/Tab.cpp
+@@ -18,13 +18,12 @@
+ #include <LibWebView/URL.h>
+ #include <LibWebView/Utilities.h>
+ #include <LibWebView/WebContentClient.h>
++#include <UI/BrowserWindow.h>
+ #include <UI/Qt/Application.h>
+ #include <UI/Qt/BookmarkPopover.h>
+-#include <UI/Qt/BrowserWindow.h>
+ #include <UI/Qt/ChromeStyle.h>
+ #include <UI/Qt/Icon.h>
+ #include <UI/Qt/JavaScriptDialog.h>
+-#include <UI/Qt/LadybirdButton.h>
+ #if defined(AK_OS_MACOS)
+ #    include <UI/Qt/MacWindow.h>
+ #endif
+@@ -170,7 +169,7 @@ private:
+     QLabel* m_level { nullptr };
+ };
+ 
+-Tab::Tab(BrowserWindow* window, Optional<WebView::CanonicalTraversable&> traversable)
++Tab::Tab(Modo::BrowserWindow* window, Optional<WebView::CanonicalTraversable&> traversable)
+     : QWidget(window)
+     , m_window(window)
+ {
+@@ -178,7 +177,7 @@ Tab::Tab(BrowserWindow* window, Optional<WebView::CanonicalTraversable&> travers
+     initialize(traversable);
+ }
+ 
+-Tab::Tab(BrowserWindow* window, DeferredTab deferred_tab)
++Tab::Tab(Modo::BrowserWindow* window, DeferredTab deferred_tab)
+     : QWidget(window)
+     , m_window(window)
+     , m_title(deferred_tab.title)
+@@ -296,7 +295,7 @@ void Tab::initialize(Optional<WebView::CanonicalTraversable&> traversable)
+     };
+ 
+     view().on_request_web_compat_report_review = [this](WebCompatReportCapture capture) {
+-        auto& tab = m_window->new_tab_from_url(URL::about_blank(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this));
++        auto& tab = m_window->new_tab_from_url(URL::about_blank(), Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::after_tab(*this));
+         tab.view().on_close_web_compat_report_tab = [&tab] {
+             tab.m_tab_to_activate_on_close = nullptr;
+             tab.view().on_close();
+@@ -842,7 +841,7 @@ void Tab::initialize(Optional<WebView::CanonicalTraversable&> traversable)
+     };
+ 
+     view().on_exit_fullscreen_window = [this]() {
+-        m_window->fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::WebContent);
++        m_window->fullscreen_mode().exit(Modo::FullscreenMode::ExitInitiatedBy::WebContent);
+     };
+ 
+     view().on_screen_wake_lock_state_changed = [this](auto wake_lock_state) {
+@@ -869,7 +868,7 @@ void Tab::create_tab_context_menu()
+ 
+     auto* new_tab_to_the_right_action = new QAction("New Tab to the &Right", this);
+     QObject::connect(new_tab_to_the_right_action, &QAction::triggered, this, [this]() {
+-        m_window->new_tab_from_url(WebView::Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this));
++        m_window->new_tab_from_url(WebView::Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::after_tab(*this));
+     });
+ 
+     auto* mute_tab_action = new QAction("&Mute Tab", this);
+@@ -1028,7 +1027,7 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
+     m_location_edit->show_autocomplete();
+ }
+ 
+-void Tab::set_window(BrowserWindow& window)
++void Tab::set_window(Modo::BrowserWindow& window)
+ {
+     if (&window == m_window)
+         return;
+@@ -1497,13 +1496,13 @@ void Tab::show_site_settings_popover()
+             view().reload();
+         };
+         m_site_settings_popover->on_open_all_site_settings = [this] {
+-            m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#permissions"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
++            m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#permissions"sv).release_value(), Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::after_current_tab());
+         };
+         m_site_settings_popover->on_report_broken_site = [] {
+             WebView::Application::the().report_website_issue_action().activate();
+         };
+         m_site_settings_popover->on_open_filter_lists = [this] {
+-            m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#blocking"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
++            m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#blocking"sv).release_value(), Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::after_current_tab());
+         };
+         // A change reaches every page of the site at once, and the panel shows it right away. It applies to the site
+         // the panel was opened for: its menu runs a nested event loop, during which the tab may move on to another.
+@@ -1583,7 +1582,7 @@ void Tab::position_private_session_popover()
+ 
+     m_private_session_popover->adjustSize();
+ 
+-    move_popover_below(*m_private_session_popover, m_window->ladybird_button(), PopoverAlignment::Leading, m_window->ladybird_button().tile_rect());
++    move_popover_below(*m_private_session_popover, *m_location_edit, PopoverAlignment::Leading, m_location_edit->rect());
+ }
+ 
+ void Tab::show_restore_session_card(size_t tab_count, Function<void()> on_restore)

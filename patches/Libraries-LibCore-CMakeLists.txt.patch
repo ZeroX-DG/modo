@@ -1,0 +1,13 @@
+diff --git a/ladybird/Libraries/LibCore/CMakeLists.txt b/ladybird/Libraries/LibCore/CMakeLists.txt
+index f4cb48ff809..fa6fb247ae5 100644
+--- a/ladybird/Libraries/LibCore/CMakeLists.txt
++++ b/ladybird/Libraries/LibCore/CMakeLists.txt
+@@ -119,7 +119,7 @@ target_link_libraries(LibCore PRIVATE Threads::Threads LibUnicode LibTextCodec m
+ if (NOT LADYBIRD_VERSION STREQUAL "")
+     set(browser_release_stage "${LADYBIRD_RELEASE_STAGE}")
+ endif()
+-string(JOIN " " browser_product_name "Ladybird" ${browser_release_stage})
++string(JOIN " " browser_product_name "Modo" ${browser_release_stage})
+ configure_file(BrowserVersion.h.in BrowserVersion.h @ONLY)
+ if (ENABLE_INSTALL_HEADERS)
+     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/BrowserVersion.h" COMPONENT Lagom_Development

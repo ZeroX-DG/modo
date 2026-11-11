@@ -1,0 +1,21 @@
+diff --git a/ladybird/UI/CMakeLists.txt b/ladybird/UI/CMakeLists.txt
+index fc47d8adead..2da86601b79 100644
+--- a/ladybird/UI/CMakeLists.txt
++++ b/ladybird/UI/CMakeLists.txt
+@@ -20,7 +20,7 @@ endif()
+ 
+ function(create_ladybird_bundle target_name)
+     set_target_properties(${target_name} PROPERTIES
+-        OUTPUT_NAME "Ladybird"
++        OUTPUT_NAME "Modo"
+         MACOSX_BUNDLE_GUI_IDENTIFIER org.ladybird.Ladybird
+         MACOSX_BUNDLE_BUNDLE_VERSION ${LADYBIRD_BROWSER_VERSION}
+         MACOSX_BUNDLE_SHORT_VERSION_STRING ${LADYBIRD_BROWSER_VERSION}
+@@ -117,6 +117,7 @@ target_link_libraries(${LADYBIRD_TARGET} OpenSSL::Crypto OpenSSL::SSL)
+ 
+ target_include_directories(${LADYBIRD_TARGET} ${CMAKE_CURRENT_BINARY_DIR})
+ target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR})
++target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR}/../src)
+ target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR}/Services/)
+ 
+ if(WIN32)

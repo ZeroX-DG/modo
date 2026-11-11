@@ -1,0 +1,3 @@
+[tasks.dev]
+description = "Run the dev set up and spawn modo browser in dev mode"
+run = "./scripts/run-dev.sh"
