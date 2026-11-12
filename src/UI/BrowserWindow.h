@@ -332,7 +332,6 @@ private:
     QMenu* m_window_context_menu { nullptr };
     QAction* m_reopen_closed_tab_action { nullptr };
     QAction* m_always_on_top_action { nullptr };
-    QAction* m_toggle_vertical_tabs_action { nullptr };
 
     IsPopupWindow m_is_popup_window { IsPopupWindow::No };
 

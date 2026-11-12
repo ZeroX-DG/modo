@@ -101,8 +101,6 @@ namespace Modo
     // padded width, a tab gives up the room around its card and its content, until only its favicon is left.
     static constexpr int HORIZONTAL_TAB_MIN_WIDTH = 20;
     static constexpr int HORIZONTAL_TAB_PADDED_MIN_WIDTH = 32;
-    // One notch of the mouse wheel scrolls the horizontal strip this far.
-    static constexpr int HORIZONTAL_TAB_STRIP_WHEEL_SCROLL_STEP = 112;
     // After the pointer leaves the tab bar, the tabs keep their locked widths for this long.
     static constexpr int TAB_WIDTH_UNLOCK_DELAY_MS = 300;
     static constexpr qreal ATTENTION_DOT_RADIUS = 3.5;
@@ -177,7 +175,6 @@ namespace Modo
     // NB: The new tab button takes clicks from around its fill as well.
     static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 32;
     static constexpr int HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE = 14;
-    static constexpr qreal HORIZONTAL_NEW_TAB_BUTTON_RADIUS = 6;
     // The strip always keeps this much free after the new tab button, before the window controls or the window's edge, so
     // there is somewhere to grab the window by however many tabs are open.
     static constexpr int HORIZONTAL_TAB_STRIP_DRAG_SPACE = 44;
@@ -296,17 +293,22 @@ namespace Modo
         return expanded ? VERTICAL_TABS_EXPANDED_SIDE_MARGIN : VERTICAL_TABS_COLLAPSED_SIDE_MARGIN;
     }
 
-    static constexpr int vertical_tabs_horizontal_margin_width(TabLayout tab_layout)
+    static constexpr int vertical_tabs_horizontal_margin_width(TabLayout layout)
     {
-        return vertical_tabs_side_margin(tab_layout != TabLayout::VerticalCollapsed) * 2;
+        return vertical_tabs_side_margin(layout == TabLayout::VerticalExpanded) * 2;
     }
 
-    static constexpr int vertical_tab_width(int available_width, TabLayout tab_layout)
+    static constexpr int vertical_tabs_horizontal_margin_width()
+    {
+        return VERTICAL_TABS_EXPANDED_SIDE_MARGIN * 2;
+    }
+
+    static constexpr int vertical_tab_width(int available_width, TabLayout layout)
     {
         if (available_width > 0)
             return available_width;
-        auto width = tab_layout == TabLayout::VerticalCollapsed ? VERTICAL_TABS_COLLAPSED_WIDTH : VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH;
-        return width - vertical_tabs_horizontal_margin_width(tab_layout);
+        auto width = layout == TabLayout::VerticalCollapsed ? VERTICAL_TABS_COLLAPSED_WIDTH : VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH;
+        return width - vertical_tabs_horizontal_margin_width(layout);
     }
 
     static char const *vertical_tabs_position_property_value(WebView::VerticalTabsPosition position)
@@ -470,8 +472,8 @@ namespace Modo
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        explicit NewTabButton(TabBar &tab_bar, QWidget *parent)
-            : QToolButton(parent), m_tab_bar(tab_bar)
+        explicit NewTabButton(TabBar &, QWidget *parent)
+            : QToolButton(parent)
         {
         }
 
@@ -509,15 +511,10 @@ namespace Modo
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing, true);
 
-            auto is_horizontal_new_tab_button = m_tab_bar.tab_layout() == TabLayout::Horizontal;
-            auto shape_rect = expanded
-                                  ? tab_card_shape_rect(QRectF(rect()))
-                                  : (is_horizontal_new_tab_button
-                                         ? horizontal_button_fill_rect()
-                                         : collapsed_vertical_tab_shape_rect(QRectF(rect())));
+            auto shape_rect = tab_card_shape_rect(QRectF(rect()));
             // NB: The horizontal new tab button is a rounded square like the toolbar's buttons, while the sidebar's is rounded
             //     like the tabs above it.
-            auto radius = is_horizontal_new_tab_button ? HORIZONTAL_NEW_TAB_BUTTON_RADIUS : (expanded ? VERTICAL_TAB_RADIUS : COLLAPSED_VERTICAL_TAB_RADIUS);
+            auto radius = VERTICAL_TAB_RADIUS;
             QPainterPath tab_path;
             tab_path.addRoundedRect(shape_rect, radius, radius);
             // NB: Hovered and pressed, the button looks like the toolbar's buttons, though in the shape of a tab.
@@ -534,19 +531,16 @@ namespace Modo
 
             auto contents_rect = shape_rect.toAlignedRect().adjusted(VERTICAL_TAB_CONTENT_LEADING_INSET, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0);
             // NB: The buttons on the strip draw their icons at their own sizes.
-            auto icon_size = is_horizontal_new_tab_button ? iconSize() : QSize(TAB_ICON_SIZE, TAB_ICON_SIZE);
+            auto icon_size = QSize(TAB_ICON_SIZE, TAB_ICON_SIZE);
             QRect icon_rect{
-                expanded ? contents_rect.left() - ((icon_size.width() - TAB_ICON_SIZE) / 2) : (is_horizontal_new_tab_button ? (width() - icon_size.width()) / 2 : rect().center().x() - (icon_size.width() / 2)),
+                expanded ? contents_rect.left() - ((icon_size.width() - TAB_ICON_SIZE) / 2) : (rect().center().x() - (icon_size.width() / 2)),
                 contents_rect.top() + ((contents_rect.height() - icon_size.height()) / 2),
                 icon_size.width(),
                 icon_size.height(),
             };
-            if (!is_horizontal_new_tab_button && !expanded)
-                painter.translate(1.0, 0);
             icon().paint(&painter, icon_rect);
         }
 
-        TabBar &m_tab_bar;
     };
 
     // The all-tabs button and the sidebar's toggle, are rounded squares with
@@ -971,35 +965,6 @@ QLabel#LadybirdTabPreviewURL {{
         }
     }
 
-    void TabBar::set_tab_layout(TabLayout tab_layout)
-    {
-        if (m_tab_layout == tab_layout)
-            return;
-
-        m_tab_layout = tab_layout;
-        m_scroll_offset = 0;
-        m_locked_tab_width = {};
-
-        if (m_tab_layout == TabLayout::Horizontal)
-        {
-            setShape(QTabBar::RoundedNorth);
-            setMinimumSize({0, HORIZONTAL_TAB_HEIGHT});
-            setMaximumWidth(QWIDGETSIZE_MAX);
-            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-            setUsesScrollButtons(false);
-        }
-        else
-        {
-            setShape(vertical_tabs_are_on_right() ? QTabBar::RoundedEast : QTabBar::RoundedWest);
-            setMinimumSize({0, 0});
-            setMaximumWidth(QWIDGETSIZE_MAX);
-            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-            setUsesScrollButtons(false);
-        }
-
-        refresh_tab_layout();
-    }
-
     void TabBar::set_pinned_tabs_in_rows(bool in_rows)
     {
         if (m_pinned_tabs_in_rows == in_rows)
@@ -1015,17 +980,12 @@ QLabel#LadybirdTabPreviewURL {{
             return;
 
         m_vertical_tabs_position = position;
-        if (m_tab_layout != TabLayout::Horizontal)
-            setShape(vertical_tabs_are_on_right() ? QTabBar::RoundedEast : QTabBar::RoundedWest);
         hide_tab_preview();
         refresh_tab_layout();
     }
 
     void TabBar::lock_tab_widths()
     {
-        if (tab_layout() != TabLayout::Horizontal)
-            return;
-
         auto pinned_count = pinned_tab_count();
         if (pinned_count >= count())
             return;
@@ -1046,6 +1006,28 @@ QLabel#LadybirdTabPreviewURL {{
         updateGeometry();
         update_tab_button_geometry();
         update();
+    }
+
+    TabLayout TabBar::tab_layout() const
+    {
+        return m_tab_layout;
+    }
+
+    void TabBar::set_tab_layout(TabLayout layout)
+    {
+        if (layout == TabLayout::Horizontal)
+            layout = TabLayout::VerticalExpanded;
+        if (m_tab_layout == layout)
+            return;
+        m_tab_layout = layout;
+        m_scroll_offset = 0;
+        m_locked_tab_width = {};
+        setShape(vertical_tabs_are_on_right() ? QTabBar::RoundedEast : QTabBar::RoundedWest);
+        setMinimumSize({ 0, 0 });
+        setMaximumWidth(QWIDGETSIZE_MAX);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        setUsesScrollButtons(false);
+        refresh_tab_layout();
     }
 
     int TabBar::pinned_tab_count() const
@@ -1073,29 +1055,17 @@ QLabel#LadybirdTabPreviewURL {{
 
     QSize TabBar::sizeHint() const
     {
-        if (tab_layout() != TabLayout::Horizontal)
-            return vertical_size_hint(count()) + QSize(0, qRound(current_strip_growth()));
         return QTabBar::sizeHint();
     }
 
     QSize TabBar::minimumSizeHint() const
     {
-        // However many tabs are pinned, one row is enough: Pinned tabs that don't fit in half the bar scroll with the rest.
-        if (tab_layout() != TabLayout::Horizontal)
-            return {vertical_tab_width(m_available_width, tab_layout()), count() > 0 ? (2 * VERTICAL_TAB_BAR_END_ROOM) + VERTICAL_TAB_HEIGHT : 0};
         return QTabBar::minimumSizeHint();
     }
 
     QSize TabBar::tabSizeHint(int index) const
     {
         auto hint = QTabBar::tabSizeHint(index);
-
-        if (tab_layout() != TabLayout::Horizontal)
-        {
-            hint.setWidth(vertical_tab_width(m_available_width, tab_layout()));
-            hint.setHeight(VERTICAL_TAB_HEIGHT);
-            return hint;
-        }
 
         if (auto count = this->count(); count > 0)
         {
@@ -1874,13 +1844,10 @@ QLabel#LadybirdTabPreviewURL {{
         }
 
         auto old_offset = m_scroll_offset;
-        auto is_horizontal = tab_layout() == TabLayout::Horizontal;
         // NB: On a horizontal strip, both a vertical wheel and a sideways swipe scroll the tabs.
         auto dominant_delta = [&](QPoint delta)
         {
-            if (!is_horizontal)
-                return delta.y();
-            return abs(delta.x()) > abs(delta.y()) ? delta.x() : delta.y();
+            return delta.y();
         };
         auto pixel_delta = dominant_delta(event->pixelDelta());
         auto angle_delta = dominant_delta(event->angleDelta());
@@ -1891,7 +1858,7 @@ QLabel#LadybirdTabPreviewURL {{
         }
         else if (angle_delta != 0)
         {
-            auto scroll_delta = angle_delta * (is_horizontal ? HORIZONTAL_TAB_STRIP_WHEEL_SCROLL_STEP : VERTICAL_TAB_HEIGHT) / 120;
+            auto scroll_delta = angle_delta * VERTICAL_TAB_HEIGHT / 120;
             if (scroll_delta == 0)
                 scroll_delta = angle_delta > 0 ? 1 : -1;
             set_scroll_offset(m_scroll_offset - scroll_delta);
@@ -2072,13 +2039,11 @@ QLabel#LadybirdTabPreviewURL {{
         // A tab dragged in from another window opens a gap at its slot.
         for (int index = 0; index < count(); ++index)
             move_to(index, incoming_drop_layout_rect(index < *slot ? index : index + 1));
-        if (tab_layout() != TabLayout::Horizontal)
-        {
-            auto region = pinned_region();
-            auto incoming_region = pinned_region_for(region.count + (dragging_pinned_tab() ? 1 : 0));
-            preview.pinned_region_growth = incoming_region.height - region.height;
-            preview.strip_growth = preview.pinned_region_growth + (dragging_pinned_tab() ? 0 : VERTICAL_TAB_HEIGHT);
-        }
+
+        auto region = pinned_region();
+        auto incoming_region = pinned_region_for(region.count + (dragging_pinned_tab() ? 1 : 0));
+        preview.pinned_region_growth = incoming_region.height - region.height;
+        preview.strip_growth = preview.pinned_region_growth + (dragging_pinned_tab() ? 0 : VERTICAL_TAB_HEIGHT);
         return preview;
     }
 
@@ -2200,23 +2165,9 @@ QLabel#LadybirdTabPreviewURL {{
         m_settled_tab_count = count();
     }
 
-    QRect TabBar::animated_tab_rect(int index, QRect const &target) const
+    QRect TabBar::animated_tab_rect(int, QRect const &target) const
     {
-        if (m_layout_animation_progress >= 1.0 || !m_tab_widget || tab_layout() != TabLayout::Horizontal)
-            return target;
-        auto *tab = m_tab_widget->tab(index);
-        if (!tab)
-            return target;
-        auto start = m_layout_animation_start_rects.get(tab);
-        if (!start.has_value())
-            return target;
-
-        // NB: The start is where the tab was in the tab bar, before any scrolling.
-        auto from = start->translated(-m_scroll_offset, 0);
-        auto p = m_layout_animation_progress;
-        auto mix = [p](int a, int b)
-        { return qRound(a + ((b - a) * p)); };
-        return {mix(from.left(), target.left()), mix(from.top(), target.top()), mix(from.width(), target.width()), mix(from.height(), target.height())};
+        return target;
     }
 
     HorizontalTabEndRoom TabBar::horizontal_tab_end_room(int index) const
@@ -3678,6 +3629,7 @@ QLabel#LadybirdTabPreviewURL {{
 
     void TabWidget::set_vertical_tabs_enabled(bool enabled)
     {
+        enabled = true;
         if (m_vertical_tabs_enabled == enabled)
             return;
 
@@ -4170,8 +4122,6 @@ QLabel#LadybirdTabPreviewURL {{
 
     TabLayout TabWidget::current_tab_layout() const
     {
-        if (!m_vertical_tabs_enabled)
-            return TabLayout::Horizontal;
         return vertical_tabs_effectively_expanded() ? TabLayout::VerticalExpanded : TabLayout::VerticalCollapsed;
     }
 
@@ -4769,13 +4719,13 @@ QLabel#LadybirdTabPreviewURL {{
     int TabWidget::vertical_tabs_toggle_open_tab_width() const
     {
         auto sidebar_width = m_vertical_tabs_collapse_pending ? m_vertical_tabs_toggle_from_width : m_vertical_tabs_toggle_to_width;
-        return max(0, sidebar_width - vertical_tabs_horizontal_margin_width(m_tab_bar->tab_layout()));
+        return max(0, sidebar_width - vertical_tabs_horizontal_margin_width());
     }
 
     int TabWidget::vertical_tabs_toggle_collapsed_tab_width() const
     {
         auto sidebar_width = m_vertical_tabs_collapse_pending ? m_vertical_tabs_toggle_to_width : m_vertical_tabs_toggle_from_width;
-        return max(0, sidebar_width - vertical_tabs_horizontal_margin_width(m_tab_bar->tab_layout()));
+        return max(0, sidebar_width - vertical_tabs_horizontal_margin_width());
     }
 
     int TabWidget::current_vertical_tabs_width() const

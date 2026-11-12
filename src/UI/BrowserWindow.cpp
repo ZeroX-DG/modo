@@ -509,21 +509,12 @@ void BrowserWindow::initialize_window_context_menu()
 
     m_window_context_menu->addSeparator();
 
-    m_toggle_vertical_tabs_action = m_window_context_menu->addAction(QString {});
-    QObject::connect(m_toggle_vertical_tabs_action, &QAction::triggered, this, [] {
-        auto tab_settings = Application::settings().tab_settings();
-        tab_settings.vertical_tabs_enabled = !tab_settings.vertical_tabs_enabled;
-        Application::settings().set_tab_settings(tab_settings);
-    });
 }
 
 void BrowserWindow::show_window_context_menu(QPoint global_position)
 {
-    auto vertical_tabs_enabled = Application::settings().tab_settings().vertical_tabs_enabled;
-
     m_reopen_closed_tab_action->setEnabled(m_session->session_store->has_closed_units());
     m_always_on_top_action->setChecked(windowFlags().testFlag(Qt::WindowStaysOnTopHint));
-    m_toggle_vertical_tabs_action->setText(vertical_tabs_enabled ? "Switch to &Horizontal Tabs" : "Switch to &Vertical Tabs");
 
     execute_context_menu(*m_window_context_menu, global_position);
 }
@@ -531,7 +522,7 @@ void BrowserWindow::show_window_context_menu(QPoint global_position)
 void BrowserWindow::update_tabs_display()
 {
     auto const& settings = Application::settings().tab_settings();
-    m_tabs_container->set_vertical_tabs_enabled(settings.vertical_tabs_enabled);
+    m_tabs_container->set_vertical_tabs_enabled(true);
     m_tabs_container->set_vertical_tabs_expanded(settings.vertical_tabs_expanded);
     m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
     m_tabs_container->set_vertical_tabs_position(settings.vertical_tabs_position);

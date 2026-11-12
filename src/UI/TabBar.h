@@ -49,8 +49,9 @@ class QTimer;
 class QVariantAnimation;
 class QWheelEvent;
 
-namespace Ladybird {
-class AllTabsPopover;
+namespace Ladybird
+{
+    class AllTabsPopover;
 }
 
 namespace Modo
@@ -63,19 +64,18 @@ namespace Modo
 
     static constexpr int TAB_ICON_SIZE = 16;
 
+    enum class TabLayout {
+        Horizontal,
+        VerticalCollapsed,
+        VerticalExpanded,
+    };
+
     // How much further the first and last horizontal tabs reach toward the ends of the strip, to make room for the selected
     // tab's foot there.
     struct HorizontalTabEndRoom
     {
         qreal left{0};
         qreal right{0};
-    };
-
-    enum class TabLayout : u8
-    {
-        Horizontal,
-        VerticalCollapsed,
-        VerticalExpanded,
     };
 
     class TabBar final : public QTabBar
@@ -92,7 +92,7 @@ namespace Modo
         Optional<ToolTipContent> tooltip_at(QPoint) const;
 
         TabWidget *tab_widget() const { return m_tab_widget; }
-        TabLayout tab_layout() const { return m_tab_layout; }
+        TabLayout tab_layout() const;
         void set_tab_layout(TabLayout);
         // While collapsed vertical tabs only peek open on hover, the pinned tabs keep their rows, one tab each, rather than
         // forming the grid, so no tab moves out from under the pointer.
@@ -229,8 +229,8 @@ namespace Modo
         void update_tab_button_geometry();
 
         QPointer<TabWidget> m_tab_widget;
+        TabLayout m_tab_layout { TabLayout::VerticalExpanded };
 
-        TabLayout m_tab_layout{TabLayout::Horizontal};
         bool m_pinned_tabs_in_rows{false};
         WebView::VerticalTabsPosition m_vertical_tabs_position{WebView::VerticalTabsPosition::Left};
         int m_available_width{0};
@@ -351,6 +351,7 @@ namespace Modo
         bool can_expand_vertical_tabs_on_hover() const;
         void update_tab_button_visibility();
         void update_tab_layout();
+        TabLayout current_tab_layout() const;
         void place_horizontal_new_tab_button();
         int horizontal_tab_strip_drag_space() const;
         void show_all_tabs();
@@ -371,7 +372,6 @@ namespace Modo
         virtual void resizeEvent(QResizeEvent *) override;
 
     private:
-        TabLayout current_tab_layout() const;
         QWidget *tab_drag_area_widget() const;
         bool vertical_tabs_effectively_expanded() const;
         bool cursor_is_over_vertical_tabs() const;
