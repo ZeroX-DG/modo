@@ -1,0 +1,13 @@
+diff --git a/ladybird/Libraries/LibWebView/Settings.h b/ladybird/Libraries/LibWebView/Settings.h
+index e1a5ccb21e9..ec328ebedb6 100644
+--- a/ladybird/Libraries/LibWebView/Settings.h
++++ b/ladybird/Libraries/LibWebView/Settings.h
+@@ -46,7 +46,7 @@ enum class ThemePreference : u8 {
+ 
+ struct Appearance {
+     bool show_menu_bar { false };
+-    ShowBookmarksBar show_bookmarks_bar { ShowBookmarksBar::Always };
++    ShowBookmarksBar show_bookmarks_bar { ShowBookmarksBar::OnHover };
+     ThemePreference interface_theme { ThemePreference::System };
+     ThemePreference website_color_scheme { ThemePreference::System };
+ };
