@@ -58,6 +58,7 @@
 #include <QLayoutItem>
 #include <QLinearGradient>
 #include <QMimeData>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -818,7 +819,7 @@ QLabel#LadybirdTabPreviewURL {{
     {
         setMouseTracking(true);
         setAcceptDrops(true);
-        setFocusPolicy(Qt::NoFocus);
+        setFocusPolicy(Qt::TabFocus);
         setIconSize({16, 16});
         setMinimumHeight(HORIZONTAL_TAB_HEIGHT);
         recreate_icons();
@@ -957,6 +958,8 @@ QLabel#LadybirdTabPreviewURL {{
         connect(this, &QTabBar::currentChanged, this, [this](int index)
                 {
         hide_tab_preview();
+        if (m_tab_widget && index >= 0)
+            m_tab_widget->reveal_tab(m_tab_widget->tab(index));
         ensure_tab_visible(index);
         update_tab_button_geometry(); });
     }
@@ -1168,6 +1171,8 @@ QLabel#LadybirdTabPreviewURL {{
             return {};
 
         auto *tab = m_tab_widget ? m_tab_widget->tab(hovered_tab) : nullptr;
+        if (tab && tree_disclosure_rect(hovered_tab).contains(position))
+            return ToolTipContent{.text = m_tab_widget->tab_tree_collapsed(tab) ? QString("Expand child tabs") : QString("Collapse child tabs"), .rect = tree_disclosure_rect(hovered_tab)};
 
         // A tab that shows a preview doesn't need a tooltip as well.
         if (tab && hovered_tab != currentIndex() && (!tab->is_loaded() || tab->view().tab_preview_pixmap({TAB_PREVIEW_THUMBNAIL_WIDTH, TAB_PREVIEW_THUMBNAIL_HEIGHT}).has_value()))
@@ -1456,6 +1461,30 @@ QLabel#LadybirdTabPreviewURL {{
             auto contents_rect = is_vertical
                                      ? shape_rect.toAlignedRect().adjusted(VERTICAL_TAB_CONTENT_LEADING_INSET, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0)
                                      : horizontal_tab_contents_rect(index, layout_rect).toAlignedRect();
+            if (is_vertical) {
+                contents_rect.setLeft(contents_rect.left() + tree_content_inset(index));
+                auto disclosure = tree_disclosure_rect(index);
+                if (!disclosure.isEmpty()) {
+                    // Move with the row during layout and drag previews.
+                    disclosure.translate(tab_rect.topLeft() - visual_tab_rect(index).topLeft());
+                    auto center = QRectF(disclosure).center();
+                    QPainterPath arrow;
+                    if (m_tab_widget->tab_tree_collapsed(tab_for_index)) {
+                        arrow.moveTo(center + QPointF(-2, -4));
+                        arrow.lineTo(center + QPointF(2, 0));
+                        arrow.lineTo(center + QPointF(-2, 4));
+                    } else {
+                        arrow.moveTo(center + QPointF(-4, -2));
+                        arrow.lineTo(center + QPointF(0, 2));
+                        arrow.lineTo(center + QPointF(4, -2));
+                    }
+                    painter.save();
+                    painter.setPen(QPen(Theme::chrome(*this).muted, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawPath(arrow);
+                    painter.restore();
+                }
+            }
             // The speaker sits after the title, with the close button.
             if (auto *left_button = tabButton(index, QTabBar::LeftSide); left_button && left_button->isVisible())
                 contents_rect.setRight(min(contents_rect.right(), left_button->geometry().left() - 6));
@@ -1618,8 +1647,25 @@ QLabel#LadybirdTabPreviewURL {{
         }
 
         m_pressed_tab = nullptr;
-        if (auto *tab = m_tab_widget->tab(tab_index))
-            execute_context_menu(*tab->context_menu(), event->globalPos());
+        if (auto *tab = m_tab_widget->tab(tab_index)) {
+            if (!m_tab_widget->tab_has_children(tab)) {
+                execute_context_menu(*tab->context_menu(), event->globalPos());
+                return;
+            }
+            // Keep the original menu's aboutToShow handlers (mute/pin labels, etc.).
+            // Stack actions remove themselves from the menu when it closes.
+            auto *menu = tab->context_menu();
+            QAction toggle(m_tab_widget->tab_tree_collapsed(tab) ? "Expand child tabs" : "Collapse child tabs");
+            QAction separator;
+            separator.setSeparator(true);
+            connect(&toggle, &QAction::triggered, &toggle, [this, entry = QPointer<Tab>(tab)] {
+                if (entry)
+                    m_tab_widget->toggle_tab_tree(entry);
+            });
+            menu->insertAction(menu->actions().value(0), &separator);
+            menu->insertAction(&separator, &toggle);
+            execute_context_menu(*menu, event->globalPos());
+        }
     }
 
     void TabBar::dragEnterEvent(QDragEnterEvent *event)
@@ -1706,6 +1752,12 @@ QLabel#LadybirdTabPreviewURL {{
     {
         hide_tab_preview();
         auto pressed_tab = tab_index_at(event->pos());
+        if (pressed_tab >= 0 && event->button() == Qt::LeftButton && tree_disclosure_rect(pressed_tab).contains(event->pos())) {
+            m_pressed_tab = nullptr;
+            m_tab_widget->toggle_tab_tree(m_tab_widget->tab(pressed_tab));
+            event->accept();
+            return;
+        }
         m_pressed_tab = (m_tab_widget && pressed_tab >= 0) ? m_tab_widget->tab(pressed_tab) : nullptr;
 
         if (pressed_tab >= 0)
@@ -1730,6 +1782,50 @@ QLabel#LadybirdTabPreviewURL {{
             event->accept();
         else
             event->ignore();
+    }
+
+    void TabBar::keyPressEvent(QKeyEvent *event)
+    {
+        auto *entry = m_tab_widget && currentIndex() >= 0 ? m_tab_widget->tab(currentIndex()) : nullptr;
+        if (entry && tab_layout() != TabLayout::Horizontal && event->modifiers() == Qt::NoModifier) {
+            if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
+                auto step = event->key() == Qt::Key_Up ? -1 : 1;
+                for (int index = currentIndex() + step; index >= 0 && index < count(); index += step) {
+                    if (!visual_tab_rect(index).isEmpty()) {
+                        setCurrentIndex(index);
+                        break;
+                    }
+                }
+                setFocus(Qt::OtherFocusReason);
+                event->accept();
+                return;
+            }
+            if (event->key() == Qt::Key_Left) {
+                if (m_tab_widget->tab_has_children(entry) && !m_tab_widget->tab_tree_collapsed(entry))
+                    m_tab_widget->toggle_tab_tree(entry);
+                else if (auto *parent = m_tab_widget->tab_parent(entry))
+                    m_tab_widget->set_current_tab(parent);
+                setFocus(Qt::OtherFocusReason);
+                event->accept();
+                return;
+            }
+            if (event->key() == Qt::Key_Right && m_tab_widget->tab_has_children(entry)) {
+                if (m_tab_widget->tab_tree_collapsed(entry))
+                    m_tab_widget->toggle_tab_tree(entry);
+                else {
+                    for (int index = 0; index < count(); ++index) {
+                        if (m_tab_widget->tab_parent(m_tab_widget->tab(index)) == entry) {
+                            setCurrentIndex(index);
+                            break;
+                        }
+                    }
+                }
+                setFocus(Qt::OtherFocusReason);
+                event->accept();
+                return;
+            }
+        }
+        QTabBar::keyPressEvent(event);
     }
 
     void TabBar::mouseMoveEvent(QMouseEvent *event)
@@ -1911,8 +2007,18 @@ QLabel#LadybirdTabPreviewURL {{
             return {};
 
         auto pinned_count = pinned_tab_count() + (dragging_pinned_tab() ? 1 : 0);
-        if (tab_layout() != TabLayout::Horizontal)
-            return vertical_tab_rect(position, pinned_region_for(pinned_count));
+        if (tab_layout() != TabLayout::Horizontal) {
+            auto region = pinned_region_for(pinned_count);
+            if (position < pinned_count)
+                return vertical_tab_rect(position, region);
+            int row = 0;
+            auto old_position = position - (dragging_pinned_tab() ? 1 : 0);
+            for (int index = pinned_tab_count(); index < min(old_position, count()); ++index) {
+                if (m_tab_widget->tree_row(index) >= 0)
+                    ++row;
+            }
+            return {vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + region.height + row * VERTICAL_TAB_HEIGHT - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT};
+        }
 
         auto unpinned_count = count() + 1 - pinned_count;
         auto first_tab_rect = visual_tab_rect(0);
@@ -1948,7 +2054,10 @@ QLabel#LadybirdTabPreviewURL {{
             auto best_distance = NumericLimits<qreal>::max();
             for (auto slot = first_slot; slot <= last_slot; ++slot)
             {
-                auto offset = QRectF(rect_for_slot(slot)).center() - point;
+                auto slot_rect = rect_for_slot(slot);
+                if (slot_rect.isEmpty())
+                    continue;
+                auto offset = QRectF(slot_rect).center() - point;
                 if (auto distance = QPointF::dotProduct(offset, offset); distance < best_distance)
                 {
                     best_distance = distance;
@@ -2035,6 +2144,8 @@ QLabel#LadybirdTabPreviewURL {{
         auto move_to = [&](int index, QRect const &target)
         {
             auto tab_rect = visual_tab_rect(index);
+            if (tab_rect.isEmpty() || target.isEmpty())
+                return;
             preview.tab_shifts[index] = {
                 .x_offset = static_cast<qreal>(target.left() - tab_rect.left()),
                 .y_offset = static_cast<qreal>(target.top() - tab_rect.top()),
@@ -2046,6 +2157,21 @@ QLabel#LadybirdTabPreviewURL {{
         // The tabs between the dragged tab and its drop slot move over by one place to fill the dragged tab's place.
         if (auto dragged_index = dragged_tab_index(); dragged_index.has_value())
         {
+            if (tab_layout() != TabLayout::Horizontal) {
+                auto order = m_tab_widget->tab_order_after_move(*dragged_index, *slot);
+                auto region = pinned_region();
+                int unpinned_row = 0;
+                for (size_t position = 0; position < order.size(); ++position) {
+                    auto index = m_tab_widget->index_of(order[position]);
+                    if (visual_tab_rect(index).isEmpty())
+                        continue;
+                    auto target = position < static_cast<size_t>(region.count)
+                        ? vertical_tab_rect(position, region)
+                        : QRect(vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + region.height + unpinned_row++ * VERTICAL_TAB_HEIGHT - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT);
+                    move_to(index, target);
+                }
+                return preview;
+            }
             for (int index = *dragged_index + 1; index <= *slot; ++index)
                 move_to(index, visual_tab_rect(index - 1));
             for (int index = *slot; index < *dragged_index; ++index)
@@ -2283,7 +2409,10 @@ QLabel#LadybirdTabPreviewURL {{
 
     QRect TabBar::shifted_tab_rect(int index) const
     {
-        auto tab_rect = animated_tab_rect(index, visual_tab_rect(index));
+        auto target = visual_tab_rect(index);
+        if (target.isEmpty())
+            return {};
+        auto tab_rect = animated_tab_rect(index, target);
         auto shift = current_tab_shift(index);
         return {
             qRound(tab_rect.left() + shift.x_offset),
@@ -2802,6 +2931,28 @@ QLabel#LadybirdTabPreviewURL {{
         return vertical_tabs_are_on_right() ? max(0, width() - vertical_bar_width()) : 0;
     }
 
+    int TabBar::tree_content_inset(int index) const
+    {
+        if (tab_layout() != TabLayout::VerticalExpanded || !m_tab_widget || index < 0 || index >= count())
+            return 0;
+        // Keep the favicon and some title space usable even in a very deep tree.
+        auto *tab = m_tab_widget->tab(index);
+        auto depth = m_tab_widget->tab_tree_depth(tab);
+        auto disclosure_width = depth > 0 || m_tab_widget->tab_has_children(tab) ? 18 : 0;
+        return disclosure_width + min(depth * 16, max(0, vertical_bar_width() - 140));
+    }
+
+    QRect TabBar::tree_disclosure_rect(int index) const
+    {
+        if (tab_layout() != TabLayout::VerticalExpanded || !m_tab_widget || index < 0 || index >= count() || !m_tab_widget->tab_has_children(m_tab_widget->tab(index)))
+            return {};
+        auto tab_rect = visual_tab_rect(index);
+        if (tab_rect.isEmpty())
+            return {};
+        return {tab_rect.left() + VERTICAL_TAB_CONTENT_LEADING_INSET + tree_content_inset(index) - 18,
+            tab_rect.top() + (tab_rect.height() - 24) / 2, 18, 24};
+    }
+
     TabBar::PinnedRegion TabBar::pinned_region() const
     {
         return pinned_region_for(pinned_tab_count());
@@ -2851,7 +3002,7 @@ QLabel#LadybirdTabPreviewURL {{
 
     bool TabBar::pinned_tabs_are_tiles() const
     {
-        return tab_layout() == TabLayout::Horizontal || (tab_layout() == TabLayout::VerticalExpanded && !m_pinned_tabs_in_rows);
+        return tab_layout() == TabLayout::Horizontal || (tab_layout() == TabLayout::VerticalExpanded && !m_pinned_tabs_in_rows && !m_tab_widget->pinned_tabs_have_children());
     }
 
     QRect TabBar::visual_tab_rect(int index) const
@@ -2881,7 +3032,9 @@ QLabel#LadybirdTabPreviewURL {{
             return {mix(tile.left(), row_in_column.left()), mix(tile.top(), row_in_column.top()), mix(tile.width(), row_in_column.width()), VERTICAL_TAB_HEIGHT};
         }
 
-        auto unpinned_index = index - region.count;
+        auto unpinned_index = m_tab_widget ? m_tab_widget->tree_row(index) : index - region.count;
+        if (unpinned_index < 0)
+            return {};
         return {vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + region.height + (unpinned_index * VERTICAL_TAB_HEIGHT) - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT};
     }
 
@@ -2935,8 +3088,12 @@ QLabel#LadybirdTabPreviewURL {{
             return index < region.count ? index : -1;
         }
 
-        auto index = region.count + ((y - region.height + m_scroll_offset) / VERTICAL_TAB_HEIGHT);
-        if (index >= count())
+        auto row_y = y - region.height + m_scroll_offset;
+        if (row_y < 0)
+            return -1;
+        auto row = row_y / VERTICAL_TAB_HEIGHT;
+        auto index = m_tab_widget->tab_at_tree_row(row);
+        if (index < 0 || index >= count())
             return -1;
 
         if (!visual_tab_rect(index).contains(position))
@@ -2948,7 +3105,7 @@ QLabel#LadybirdTabPreviewURL {{
     QSize TabBar::vertical_size_hint(int tab_count) const
     {
         auto region = pinned_region();
-        return {vertical_tab_width(m_available_width, tab_layout()), (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + (max(0, tab_count - region.count) * VERTICAL_TAB_HEIGHT)};
+        return {vertical_tab_width(m_available_width, tab_layout()), (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + (max(0, m_tab_widget ? m_tab_widget->visible_unpinned_tab_count() : tab_count - region.count) * VERTICAL_TAB_HEIGHT)};
     }
 
     bool TabBar::vertical_tabs_are_on_right() const
@@ -2961,7 +3118,7 @@ QLabel#LadybirdTabPreviewURL {{
         if (tab_layout() == TabLayout::Horizontal)
             return count() > 0 ? max(0, tabRect(count() - 1).right() + 1 - width()) : 0;
         auto region = pinned_region();
-        return max(0, (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + ((count() - region.count) * VERTICAL_TAB_HEIGHT) - height());
+        return max(0, (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + (m_tab_widget->visible_unpinned_tab_count() * VERTICAL_TAB_HEIGHT) - height());
     }
 
     void TabBar::set_scroll_offset(int offset)
@@ -3001,7 +3158,7 @@ QLabel#LadybirdTabPreviewURL {{
         // Where the tab sits in the part of the bar that scrolls.
         auto tab_top = index < region.count
                            ? (index / region.columns) * VERTICAL_TAB_HEIGHT
-                           : region.height + ((index - region.count) * VERTICAL_TAB_HEIGHT) - region.fixed_height();
+                           : region.height + (m_tab_widget->tree_row(index) * VERTICAL_TAB_HEIGHT) - region.fixed_height();
         auto tab_bottom = tab_top + VERTICAL_TAB_HEIGHT;
         auto visible_height = height() - (2 * VERTICAL_TAB_BAR_END_ROOM) - region.fixed_height();
 
@@ -3159,7 +3316,7 @@ QLabel#LadybirdTabPreviewURL {{
 
             // The expanded layout is also used at narrow widths during hover expansion. Keep buttons from covering the
             // favicon while the sidebar grows.
-            auto icon_left = shape_rect.left() + VERTICAL_TAB_CONTENT_LEADING_INSET;
+            auto icon_left = shape_rect.left() + VERTICAL_TAB_CONTENT_LEADING_INSET + tree_content_inset(index);
             auto has_room_for_icon = x - 6 >= icon_left + TAB_ICON_SIZE;
 
             // NB: Move a button before showing it. Shown where it was, under the pointer, it would take a hover that it
@@ -3231,8 +3388,13 @@ QLabel#LadybirdTabPreviewURL {{
         for (int index = 0; index < count(); ++index)
         {
             auto tab_rect = shifted_tab_rect(index);
-            if (!tab_rect.isValid())
+            if (!tab_rect.isValid()) {
+                for (auto position : {QTabBar::LeftSide, QTabBar::RightSide}) {
+                    if (auto *button = tabButton(index, position))
+                        button->hide();
+                }
                 continue;
+            }
 
             // An unpinned tab scrolled under the pinned tabs keeps its buttons out of sight.
             if (region.count > 0 && !region.scrolls && index >= region.count && tab_rect.top() < region.height)
@@ -3487,13 +3649,18 @@ QLabel#LadybirdTabPreviewURL {{
 
         connect(m_tab_bar, &QTabBar::tabMoved, this, [this](int from, int to)
                 {
-        ScopeGuard guard { [&]() { m_stacked_widget->blockSignals(false); } };
-        m_stacked_widget->blockSignals(true);
+        auto signals_were_blocked = m_stacked_widget->blockSignals(true);
+        ScopeGuard guard { [&]() { m_stacked_widget->blockSignals(signals_were_blocked); } };
 
         auto* widget = m_stacked_widget->widget(from);
         m_stacked_widget->removeWidget(widget);
         m_stacked_widget->insertWidget(to, widget);
-        m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex()); });
+        m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
+        if (!m_updating_tab_tree) {
+            // A manually moved tab becomes a root, taking its descendants with it.
+            m_tab_tree.set_parent(as<Tab>(widget), nullptr);
+            refresh_tab_tree(true);
+        } });
 
         if constexpr (!use_native_macos_window_controls())
         {
@@ -3509,6 +3676,112 @@ QLabel#LadybirdTabPreviewURL {{
     void TabWidget::add_tab(Tab *widget, QString const &label)
     {
         insert_tab(m_tab_bar->count(), widget, label);
+    }
+
+    void TabWidget::set_tab_parent(Tab *child, Tab *parent)
+    {
+        if (!child || index_of(child) < 0 || (parent && index_of(parent) < 0) || (parent && child->is_pinned()))
+            return;
+        if (!m_tab_tree.set_parent(child, parent))
+            return;
+        if (current_index() >= 0 && child == tab(current_index()))
+            m_tab_tree.reveal(child);
+        refresh_tab_tree(true);
+    }
+
+    void TabWidget::refresh_tab_tree(bool reorder)
+    {
+        if (m_updating_tab_tree)
+            return;
+        m_updating_tab_tree = true;
+        if (reorder) {
+            std::vector<Tab *> tabs;
+            for (int index = 0; index < count(); ++index)
+                tabs.push_back(tab(index));
+            auto order = m_tab_tree.preorder(tabs);
+            // Pins retain their dedicated region, even when they own unpinned children.
+            int destination = 0;
+            for (bool pinned : {true, false}) {
+                for (auto *entry : order) {
+                    if (entry->is_pinned() == pinned) {
+                        auto source = index_of(entry);
+                        if (source != destination)
+                            m_tab_bar->moveTab(source, destination);
+                        ++destination;
+                    }
+                }
+            }
+        }
+        m_visible_unpinned_tabs.clear();
+        m_tree_rows.clear();
+        for (int index = 0; index < count(); ++index) {
+            auto *entry = tab(index);
+            if (!entry->is_pinned() && m_tab_tree.visible(entry)) {
+                m_tree_rows.insert(entry, m_visible_unpinned_tabs.size());
+                m_visible_unpinned_tabs.append(entry);
+            }
+        }
+        m_updating_tab_tree = false;
+        m_tab_bar->refresh_tab_layout();
+        update_tab_layout();
+    }
+
+    int TabWidget::tree_row(int index) const
+    {
+        return index >= 0 && index < count() ? m_tree_rows.value(tab(index), -1) : -1;
+    }
+
+    int TabWidget::tab_at_tree_row(int row) const
+    {
+        return row >= 0 && row < static_cast<int>(m_visible_unpinned_tabs.size()) ? index_of(m_visible_unpinned_tabs[row]) : -1;
+    }
+
+    void TabWidget::toggle_tab_tree(Tab *entry)
+    {
+        if (!entry || !m_tab_tree.has_children(entry))
+            return;
+        auto collapse = !m_tab_tree.collapsed(entry);
+        if (collapse && current_index() >= 0 && m_tab_tree.is_descendant(tab(current_index()), entry))
+            set_current_tab(entry);
+        m_tab_tree.set_collapsed(entry, collapse);
+        refresh_tab_tree();
+    }
+
+    void TabWidget::reveal_tab(Tab *entry)
+    {
+        if (entry && m_tab_tree.reveal(entry))
+            refresh_tab_tree();
+    }
+
+    bool TabWidget::pinned_tabs_have_children() const
+    {
+        for (int index = 0; index < count() && tab(index)->is_pinned(); ++index) {
+            if (m_tab_tree.has_children(tab(index)))
+                return true;
+        }
+        return false;
+    }
+
+    Vector<Tab *> TabWidget::tab_order_after_move(int from, int to) const
+    {
+        std::vector<Tab *> tabs;
+        for (int index = 0; index < count(); ++index)
+            tabs.push_back(tab(index));
+        auto *moved = tabs[from];
+        tabs.erase(tabs.begin() + from);
+        tabs.insert(tabs.begin() + to, moved);
+        auto tree = m_tab_tree;
+        if (from != to)
+            tree.set_parent(moved, nullptr);
+        auto order = tree.preorder(tabs);
+        Vector<Tab *> result;
+        for (bool pinned : {true, false}) {
+            for (auto *entry : order) {
+                if (entry->is_pinned() == pinned)
+                    result.append(entry);
+            }
+        }
+        return result;
     }
 
     // Sizing the hidden page's view alone doesn't hold: The page itself still has its placeholder geometry, and the next
@@ -3534,7 +3807,7 @@ QLabel#LadybirdTabPreviewURL {{
         }
     }
 
-    void TabWidget::insert_tab(int index, Tab *widget, QString const &label)
+    void TabWidget::insert_tab(int index, Tab *widget, QString const &label, Tab *parent_tab)
     {
         update_all_tabs_entries_soon();
 
@@ -3557,8 +3830,11 @@ QLabel#LadybirdTabPreviewURL {{
             connect(widget, &Tab::loaded, this, did_load, Qt::SingleShotConnection);
         }
 
+        if (parent_tab && index_of(parent_tab) >= 0 && !widget->is_pinned())
+            m_tab_tree.set_parent(widget, parent_tab);
         m_stacked_widget->insertWidget(index, widget);
         m_tab_bar->insertTab(index, label);
+        refresh_tab_tree(true);
         place_toolbar_over_page_column();
 
         update_tab_layout();
@@ -3578,10 +3854,12 @@ QLabel#LadybirdTabPreviewURL {{
         auto *widget = m_stacked_widget->widget(index);
         if (!widget)
             return nullptr;
+        auto was_current = index == current_index();
 
         update_all_tabs_entries_soon();
 
         m_tab_bar->prepare_for_tab_removal(index);
+        m_tab_tree.remove(as<Tab>(widget));
         m_stacked_widget->removeWidget(widget);
         if (as<Tab>(widget)->is_loaded())
         {
@@ -3591,6 +3869,9 @@ QLabel#LadybirdTabPreviewURL {{
         m_toolbar->release_location_edit(*as<Tab>(widget));
 
         m_tab_bar->removeTab(index);
+        refresh_tab_tree();
+        if (was_current)
+            m_tab_bar->ensure_tab_visible(current_index());
 
         if (m_tab_bar->count() > 0 && m_tab_bar->currentIndex() >= 0)
             m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());

@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/Application.cpp b/ladybird/UI/Qt/Application.cpp
-index 446e9e72120..867d59fea49 100644
+index 446e9e72120..ab7904bd47a 100644
 --- a/ladybird/UI/Qt/Application.cpp
 +++ b/ladybird/UI/Qt/Application.cpp
 @@ -217,7 +217,7 @@ static constexpr int new_window_cascade_offset = 32;
@@ -304,18 +304,22 @@ index 446e9e72120..867d59fea49 100644
  }
  
  void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
-@@ -1471,8 +1471,8 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
-     auto* previous_tab = window.current_tab();
+@@ -1470,35 +1470,34 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
+     auto& window = active_window();
+-    auto* previous_tab = window.current_tab();
++    auto* source_tab = window.current_tab();
      for (auto const& url : urls) {
-         auto location = previous_tab
+-        auto location = previous_tab
 -            ? BrowserWindow::TabLocation::after_tab(*previous_tab)
 -            : BrowserWindow::TabLocation::end();
-+            ? Modo::BrowserWindow::TabLocation::after_tab(*previous_tab)
+-        auto& tab = window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
+-        previous_tab = &tab;
++        auto location = source_tab
++            ? Modo::BrowserWindow::TabLocation::after_tab(*source_tab)
 +            : Modo::BrowserWindow::TabLocation::end();
-         auto& tab = window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
-         previous_tab = &tab;
++        window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
      }
-@@ -1480,25 +1480,25 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
+ }
  
  void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate is_private)
  {
@@ -345,7 +349,7 @@ index 446e9e72120..867d59fea49 100644
  }
  
  NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path(ByteString const& file) const
-@@ -1717,7 +1717,7 @@ bool Application::supports_system_menu_bar() const
+@@ -1717,7 +1716,7 @@ bool Application::supports_system_menu_bar() const
  void Application::update_tabs_display() const
  {
      for (auto* widget : QApplication::topLevelWidgets()) {
@@ -354,7 +358,7 @@ index 446e9e72120..867d59fea49 100644
              window->update_tabs_display();
      }
  }
-@@ -1728,7 +1728,7 @@ void Application::rebuild_bookmarks_menu() const
+@@ -1728,7 +1727,7 @@ void Application::rebuild_bookmarks_menu() const
          static_cast<LadybirdQApplication*>(m_application.ptr())->rebuild_bookmarks_menu();
  
      for (auto* widget : QApplication::topLevelWidgets()) {

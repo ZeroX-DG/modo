@@ -648,7 +648,7 @@ Tab& BrowserWindow::create_restored_tab(WebView::RestoredSessionTab const& resto
     return *tab;
 }
 
-Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional<WebView::CanonicalTraversable&> traversable)
+Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional<WebView::CanonicalTraversable&> traversable, Tab* parent_tab)
 {
     cancel_window_close_preflight();
     if (!traversable.has_value())
@@ -661,7 +661,7 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional
         set_current_tab(tab);
     }
 
-    m_tabs_container->add_tab(tab, "New Tab");
+    m_tabs_container->insert_tab(m_tabs_container->count(), tab, "New Tab", parent_tab);
     if (activate_tab == Web::HTML::ActivateTab::Yes)
         m_tabs_container->set_current_tab(tab);
 
@@ -694,25 +694,31 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocat
         set_current_tab(tab);
     }
 
+    Tab* parent_tab = nullptr;
     auto insertion_index = m_tabs_container->count();
     switch (location.kind()) {
     case TabLocation::Kind::End:
         break;
     case TabLocation::Kind::AfterCurrentTab:
+        parent_tab = m_current_tab == tab ? nullptr : m_current_tab;
         insertion_index = m_tabs_container->current_index() + 1;
         break;
     case TabLocation::Kind::AfterTab:
         if (auto* source_tab = location.tab(); source_tab) {
-            if (auto source_tab_index = tab_index(source_tab); source_tab_index != -1)
+            if (auto source_tab_index = tab_index(source_tab); source_tab_index != -1) {
+                parent_tab = source_tab;
                 insertion_index = source_tab_index + 1;
+            }
         }
         break;
     case TabLocation::Kind::AtIndex:
         insertion_index = location.index();
         break;
     }
-    // A new tab is unpinned, so it never lands inside the pinned group.
-    m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, false), tab, "New Tab");
+    // Children join the end of their parent's subtree; unrelated tabs remain roots.
+    if (parent_tab)
+        insertion_index = m_tabs_container->count();
+    m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, false), tab, "New Tab", parent_tab);
 
     if (activate_tab == Web::HTML::ActivateTab::Yes)
         m_tabs_container->set_current_tab(tab);
@@ -781,7 +787,7 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
             auto& window = Application::the().new_window({}, configuration, IsPopupWindow::Yes, m_is_private, tab, traversable);
             return window.current_tab()->view().handle();
         }
-        auto& new_tab = create_new_tab(activate_tab, traversable);
+        auto& new_tab = create_new_tab(activate_tab, traversable, tab);
         return new_tab.view().handle();
     };
 }
@@ -802,6 +808,7 @@ void BrowserWindow::adopt_tab(Tab& tab, int index)
 
     tab.set_window(*this);
     m_tabs_container->insert_tab(index, &tab, "New Tab");
+    index = tab_index(&tab);
     if (tab.is_loaded())
         tab.view().finish_window_move();
     if (!m_session_window_id.has_value())
@@ -1028,6 +1035,8 @@ void BrowserWindow::pin_tab(Tab& tab, Optional<int> pinned_index)
 
     auto pinned_count = pinned_tab_count();
     auto destination = clamp(pinned_index.value_or(pinned_count), 0, pinned_count);
+    m_tabs_container->set_tab_parent(&tab, nullptr);
+    index = tab_index(&tab);
     tab.set_pinned(true);
     if (index != destination)
         m_tabs_container->tab_bar()->moveTab(index, destination);
@@ -1049,6 +1058,7 @@ void BrowserWindow::unpin_tab(Tab& tab)
 
 void BrowserWindow::pinned_state_changed(Tab& tab)
 {
+    m_tabs_container->set_tab_parent(&tab, nullptr);
     // A move already reported the new order, through the tab bar's tabMoved signal.
     if (auto session_tab_id = tab.session_tab_id(); session_tab_id.has_value()) {
         if (auto result = m_session->session_store->tab_pinned_changed(*session_tab_id, tab.is_pinned()); result.is_error())

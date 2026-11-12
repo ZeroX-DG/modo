@@ -20,6 +20,7 @@
 #include <UI/Qt/PlainText.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WindowToolbar.h>
+#include <UI/TabTree.h>
 
 #include <QHash>
 #include <QPixmap>
@@ -39,6 +40,7 @@ class QDragMoveEvent;
 class QDropEvent;
 class QEvent;
 class QIcon;
+class QKeyEvent;
 class QLabel;
 class QMouseEvent;
 class QPaintEvent;
@@ -99,6 +101,7 @@ namespace Modo
         void set_pinned_tabs_in_rows(bool);
         void set_vertical_tabs_position(WebView::VerticalTabsPosition);
         void refresh_tab_layout();
+        void ensure_tab_visible(int index);
         // After a tab is closed with a click, the tabs keep their width until the pointer leaves the tab bar, so the next
         // close button lands under the pointer.
         void lock_tab_widths();
@@ -137,6 +140,7 @@ namespace Modo
         virtual void mousePressEvent(QMouseEvent *) override;
         virtual void mouseMoveEvent(QMouseEvent *) override;
         virtual void mouseReleaseEvent(QMouseEvent *) override;
+        virtual void keyPressEvent(QKeyEvent *) override;
         virtual void wheelEvent(QWheelEvent *) override;
 
         // How far a tab moves, and how much it grows, while tabs make way for a dragged tab.
@@ -214,6 +218,8 @@ namespace Modo
         bool pinned_tabs_are_tiles() const;
         int vertical_bar_width() const;
         int vertical_tabs_left() const;
+        QRect tree_disclosure_rect(int index) const;
+        int tree_content_inset(int index) const;
 
         QRect visual_tab_rect(int index) const;
         int tab_index_at(QPoint const &) const;
@@ -225,7 +231,6 @@ namespace Modo
 
         void set_hovered_tab_index(int);
         qreal loading_ring_opacity(int index) const;
-        void ensure_tab_visible(int index);
         void update_tab_button_geometry();
 
         QPointer<TabWidget> m_tab_widget;
@@ -312,9 +317,22 @@ namespace Modo
         QWidget *tab_bar_row() const { return m_tab_bar_row; }
 
         void add_tab(Tab *widget, QString const &label);
-        void insert_tab(int index, Tab *widget, QString const &label);
+        void insert_tab(int index, Tab *widget, QString const &label, Tab *parent_tab = nullptr);
         void remove_tab(int index);
         Tab *take_tab(int index);
+
+        void set_tab_parent(Tab *, Tab *);
+        Tab *tab_parent(Tab *tab) const { return m_tab_tree.parent(tab); }
+        bool tab_has_children(Tab *tab) const { return m_tab_tree.has_children(tab); }
+        bool tab_tree_collapsed(Tab *tab) const { return m_tab_tree.collapsed(tab); }
+        int tab_tree_depth(Tab *tab) const { return m_tab_tree.depth(tab); }
+        int tree_row(int index) const;
+        int visible_unpinned_tab_count() const { return m_visible_unpinned_tabs.size(); }
+        int tab_at_tree_row(int row) const;
+        void toggle_tab_tree(Tab *);
+        void reveal_tab(Tab *);
+        bool pinned_tabs_have_children() const;
+        Vector<Tab *> tab_order_after_move(int from, int to) const;
 
         int count() const { return m_tab_bar->count(); }
 
@@ -371,6 +389,11 @@ namespace Modo
         virtual void resizeEvent(QResizeEvent *) override;
 
     private:
+        void refresh_tab_tree(bool reorder = false);
+        TabTree<Tab *> m_tab_tree;
+        Vector<Tab *> m_visible_unpinned_tabs;
+        QHash<Tab *, int> m_tree_rows;
+        bool m_updating_tab_tree { false };
         QWidget *tab_drag_area_widget() const;
         bool vertical_tabs_effectively_expanded() const;
         bool cursor_is_over_vertical_tabs() const;
