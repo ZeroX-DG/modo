@@ -170,13 +170,12 @@ namespace Modo
     static constexpr int HORIZONTAL_TAB_CONTENT_GAP = 8;
     // The buttons after the tabs each take a slot of this size. The new tab button is a little smaller, in the middle of its
     // slot, and draws its icon smaller.
-    static constexpr int HORIZONTAL_NEW_TAB_BUTTON_SIZE = 28;
     static constexpr int HORIZONTAL_NEW_TAB_BUTTON_FILL_SIZE = 26;
     // NB: The new tab button takes clicks from around its fill as well.
     static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 32;
     static constexpr int HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE = 14;
-    // The strip always keeps this much free after the new tab button, before the window controls or the window's edge, so
-    // there is somewhere to grab the window by however many tabs are open.
+    static constexpr int HORIZONTAL_NEW_TAB_BUTTON_TEXT_GAP = 4;
+    // Leave room after the tabs to grab and move the window.
     static constexpr int HORIZONTAL_TAB_STRIP_DRAG_SPACE = 44;
     // The new tab button's slot starts this far after the last tab, not counting the last tab's room for its foot, which
     // puts its fill 8 px after the tab, just clear of a selected tab's foot.
@@ -513,7 +512,7 @@ namespace Modo
 
             auto shape_rect = tab_card_shape_rect(QRectF(rect()));
             // NB: The horizontal new tab button is a rounded square like the toolbar's buttons, while the sidebar's is rounded
-            //     like the tabs above it.
+            //     like the tabs below it.
             auto radius = VERTICAL_TAB_RADIUS;
             QPainterPath tab_path;
             tab_path.addRoundedRect(shape_rect, radius, radius);
@@ -539,8 +538,15 @@ namespace Modo
                 icon_size.height(),
             };
             icon().paint(&painter, icon_rect);
-        }
 
+            if (expanded)
+            {
+                auto text_rect = contents_rect.adjusted(TAB_ICON_SIZE + TAB_CONTENT_HORIZONTAL_INSET, 0, 0, 0);
+                auto is_inactive = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive;
+                painter.setPen(is_inactive ? Theme::chrome(*this).muted : Theme::chrome(*this).row_title);
+                painter.drawText(text_rect, Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideRight, text_rect.width()));
+            }
+        }
     };
 
     // The all-tabs button and the sidebar's toggle, are rounded squares with
@@ -925,8 +931,7 @@ QLabel#LadybirdTabPreviewURL {{
             //     keeps room for them.
             if (horizontal_tabs_end_offset() > 0 || m_layout_animation_progress >= 1.0)
                 m_tab_widget->update_tab_layout();
-            else
-                m_tab_widget->place_horizontal_new_tab_button();
+            m_tab_widget->place_horizontal_new_tab_button();
         }
         update(); });
         connect(m_layout_animation, &QVariantAnimation::finished, this, [this]
@@ -1023,7 +1028,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_scroll_offset = 0;
         m_locked_tab_width = {};
         setShape(vertical_tabs_are_on_right() ? QTabBar::RoundedEast : QTabBar::RoundedWest);
-        setMinimumSize({ 0, 0 });
+        setMinimumSize({0, 0});
         setMaximumWidth(QWIDGETSIZE_MAX);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         setUsesScrollButtons(false);
@@ -1055,17 +1060,29 @@ QLabel#LadybirdTabPreviewURL {{
 
     QSize TabBar::sizeHint() const
     {
+        if (tab_layout() != TabLayout::Horizontal)
+            return vertical_size_hint(count()) + QSize(0, qRound(current_strip_growth()));
         return QTabBar::sizeHint();
     }
 
     QSize TabBar::minimumSizeHint() const
     {
+        // One row is enough when space is limited; the remaining tabs can scroll into view.
+        if (tab_layout() != TabLayout::Horizontal)
+            return {vertical_tab_width(m_available_width, tab_layout()), count() > 0 ? (2 * VERTICAL_TAB_BAR_END_ROOM) + VERTICAL_TAB_HEIGHT : 0};
         return QTabBar::minimumSizeHint();
     }
 
     QSize TabBar::tabSizeHint(int index) const
     {
         auto hint = QTabBar::tabSizeHint(index);
+
+        if (tab_layout() != TabLayout::Horizontal)
+        {
+            hint.setWidth(vertical_tab_width(m_available_width, tab_layout()));
+            hint.setHeight(VERTICAL_TAB_HEIGHT);
+            return hint;
+        }
 
         if (auto count = this->count(); count > 0)
         {
@@ -3071,8 +3088,7 @@ QLabel#LadybirdTabPreviewURL {{
                 // NB: A tab shows its buttons once it has grown to its width.
                 auto is_growing = is_growing_horizontal_tab(index, tab_rect);
 
-                // The close button ends the tab's content, and shows on every tab, so nothing on a tab changes as it is
-                // hovered.
+                // Keep the close button's slot reserved, and reveal it only while its tab is hovered.
                 auto *close_button = tabButton(index, QTabBar::RightSide);
                 prepare_button(close_button, TabBarButton::Placement::Tab);
                 auto trailing_edge = qRound(content_rect.right());
@@ -3088,7 +3104,7 @@ QLabel#LadybirdTabPreviewURL {{
                         close_button_position.setX(qRound(content_rect.center().x() - (close_button->width() / 2.0)));
                     if (close_button->pos() != close_button_position)
                         close_button->move(close_button_position);
-                    auto show_close_button = !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
+                    auto show_close_button = index == m_hovered_tab_index && !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
                     // NB: A close button that stood in the favicon's place hides at once as its tab is deselected, rather
                     //     than fading out over the favicon.
                     if (!show_close_button && !has_room && close_button->isVisible())
@@ -3157,9 +3173,9 @@ QLabel#LadybirdTabPreviewURL {{
                 did_update_button = true;
             }
 
-            // NB: Every row shows its close button, but for while the sidebar opens or closes, as the titles fade.
+            // The close button appears only on the hovered row, and stays hidden while the sidebar toggles.
             auto is_toggling = m_tab_widget && m_tab_widget->vertical_tabs_are_toggling();
-            auto should_be_visible = index != dragged_index && has_room_for_icon && (position != QTabBar::RightSide || !is_toggling);
+            auto should_be_visible = index != dragged_index && has_room_for_icon && (position != QTabBar::RightSide || (index == m_hovered_tab_index && !is_toggling));
             if (button->isVisible() != should_be_visible)
             {
                 button->setVisible(should_be_visible);
@@ -4339,17 +4355,18 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_bar_row_layout->setContentsMargins(HORIZONTAL_TAB_STRIP_LEADING_MARGIN, HORIZONTAL_TAB_STRIP_HEIGHT - HORIZONTAL_TAB_HEIGHT, 8, 0);
 
         set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_EXPANDED_PROPERTY, false);
-        set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, true);
+        set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, false);
         m_new_tab_button->setFixedSize(HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE, HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE);
         m_new_tab_button->setIconSize(QSize(HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE, HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE));
+        m_new_tab_button->setText("New Tab");
+        m_new_tab_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        m_new_tab_button->setFixedWidth(HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE + HORIZONTAL_NEW_TAB_BUTTON_TEXT_GAP + m_new_tab_button->fontMetrics().horizontalAdvance(m_new_tab_button->text()));
         m_new_tab_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
         // NB: The tabs sit on the bottom of the strip, so the selected tab meets the toolbar however tall the strip is.
-        // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
-        //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
+        // The new tab button leads the tab list, with enough room after it for the tab's outer foot.
         m_new_tab_button->setParent(m_tab_bar_row);
         m_new_tab_button->show();
-        auto new_tab_button_room = HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
         // The all-tabs button sits after the traffic lights, and first on the strip where the window controls are on the
         // other side. The first tab's room for its foot takes part of the gap after it.
         m_tab_header_buttons->setParent(m_tab_bar_row);
@@ -4364,15 +4381,17 @@ QLabel#LadybirdTabPreviewURL {{
             m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignVCenter);
             m_tab_bar_row_layout->addSpacing(WINDOW_CONTROL_TO_HEADER_BUTTON_GAP);
             add_tab_header_buttons();
+            m_tab_bar_row_layout->addSpacing(HORIZONTAL_NEW_TAB_BUTTON_GAP + m_new_tab_button->width());
             m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-            m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+            m_tab_bar_row_layout->addSpacing(HORIZONTAL_TAB_STRIP_DRAG_SPACE);
             m_tab_bar_row_layout->addStretch(1);
         }
         else
         {
             add_tab_header_buttons();
+            m_tab_bar_row_layout->addSpacing(HORIZONTAL_NEW_TAB_BUTTON_GAP + m_new_tab_button->width());
             m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-            m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+            m_tab_bar_row_layout->addSpacing(HORIZONTAL_TAB_STRIP_DRAG_SPACE);
             m_tab_bar_row_layout->addStretch(1);
             m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignTop);
         }
@@ -4384,24 +4403,12 @@ QLabel#LadybirdTabPreviewURL {{
         if (m_tab_bar->tab_layout() != TabLayout::Horizontal)
             return;
 
-        // The button is centered on the middle of the tabs, like everything else on the strip.
         auto tab_bar_geometry = m_tab_bar->geometry();
-        // NB: While tabs open and close, the button follows the end of the tabs, rather than the end of the tab bar. The bar
-        //     already grows to hold tabs that end beyond where they settle (see update_tab_layout()).
-        auto x = tab_bar_geometry.right() + 1 - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_GAP + min(0, m_tab_bar->horizontal_tabs_end_offset());
-        // NB: The buttons are centered on the tabs' cards, which the strip's line runs through.
+        auto x = tab_bar_geometry.left() - HORIZONTAL_NEW_TAB_BUTTON_GAP - m_new_tab_button->width();
         auto card_height = HORIZONTAL_TAB_HEIGHT - HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET - HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET;
         auto y = tab_bar_geometry.top() + HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET + ((card_height - m_new_tab_button->height()) / 2);
-        m_new_tab_button->move(x + ((HORIZONTAL_NEW_TAB_BUTTON_SIZE - m_new_tab_button->width()) / 2), y);
+        m_new_tab_button->move(x, y);
         m_new_tab_button->raise();
-    }
-
-    // NB: Where the strip ends at the window's edge, its margin there is part of the free space.
-    int TabWidget::horizontal_tab_strip_drag_space() const
-    {
-        if constexpr (use_native_macos_window_controls())
-            return HORIZONTAL_TAB_STRIP_DRAG_SPACE - m_tab_bar_row_layout->contentsMargins().right();
-        return HORIZONTAL_TAB_STRIP_DRAG_SPACE;
     }
 
     static constexpr size_t RECENTLY_CLOSED_LIMIT = 5;
@@ -4613,8 +4620,8 @@ QLabel#LadybirdTabPreviewURL {{
             delete top_row_layout;
         }
 
-        m_vertical_tab_bar_column_layout->addWidget(m_tab_bar);
         m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
+        m_vertical_tab_bar_column_layout->addWidget(m_tab_bar);
         m_vertical_tab_bar_column_layout->addStretch(1);
     }
 
@@ -4845,6 +4852,8 @@ QLabel#LadybirdTabPreviewURL {{
         auto expanded = vertical_tabs_effectively_expanded();
         set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, true);
         set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_EXPANDED_PROPERTY, expanded);
+        m_new_tab_button->setText("New Tab");
+        m_new_tab_button->setToolButtonStyle(expanded ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
         auto tab_width = vertical_tabs_tab_width();
         auto button_size = QSize{tab_width, VERTICAL_TAB_HEIGHT};
         if (m_new_tab_button->minimumSize() != button_size || m_new_tab_button->maximumSize() != button_size)
@@ -4875,7 +4884,7 @@ QLabel#LadybirdTabPreviewURL {{
 
         // Everything on the strip but the tab bar: its margins, the window controls, and the new tab button with its gap.
         auto margins = m_tab_bar_row_layout->contentsMargins();
-        auto controls_width = margins.left() + margins.right() + HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
+        auto controls_width = margins.left() + margins.right() + HORIZONTAL_NEW_TAB_BUTTON_GAP + m_new_tab_button->width() + HORIZONTAL_TAB_END_ROOM + HORIZONTAL_TAB_STRIP_DRAG_SPACE;
         controls_width += m_tab_header_buttons->sizeHint().width() + TAB_HEADER_BUTTON_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM;
         if (!m_window_controls->isHidden())
             controls_width += m_window_controls->width() + (use_native_macos_window_controls() ? WINDOW_CONTROL_TO_HEADER_BUTTON_GAP : 0);

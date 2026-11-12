@@ -353,7 +353,6 @@ namespace Modo
         void update_tab_layout();
         TabLayout current_tab_layout() const;
         void place_horizontal_new_tab_button();
-        int horizontal_tab_strip_drag_space() const;
         void show_all_tabs();
         void update_all_tabs_entries();
         void update_all_tabs_entries_soon();
