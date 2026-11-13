@@ -3504,19 +3504,63 @@ QLabel#LadybirdTabPreviewURL {{
         m_all_tabs_button->setIconSize(QSize(16, 16));
         m_all_tabs_button->setFocusPolicy(Qt::NoFocus);
         m_all_tabs_button->setToolTip(qformatted("All Tabs  {}", Application::the().search_tabs_action()->shortcut().toString(QKeySequence::NativeText)));
+        m_all_tabs_button->installEventFilter(this);
         QObject::connect(m_all_tabs_button, &QToolButton::clicked, this, [this]
                          { show_all_tabs(); });
 
-        // The all-tabs button moves between the strip, the open sidebar's top row and the toolbar beside the collapsed
-        // sidebar.
-        m_tab_header_buttons = new QWidget(this);
-        auto *tab_header_buttons_layout = new QHBoxLayout(m_tab_header_buttons);
-        tab_header_buttons_layout->setContentsMargins(0, 0, 0, 0);
-        tab_header_buttons_layout->setSpacing(0);
-        tab_header_buttons_layout->addWidget(m_all_tabs_button, 0, Qt::AlignVCenter);
-        m_tab_header_buttons->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        m_all_tabs_hover_timer = new QTimer(this);
+        m_all_tabs_hover_timer->setSingleShot(true);
+        m_all_tabs_hover_timer->setInterval(200);
+        connect(m_all_tabs_hover_timer, &QTimer::timeout, this, [this]
+                {
+            if (!m_all_tabs_button->isVisible() || !m_all_tabs_button->rect().contains(m_all_tabs_button->mapFromGlobal(QCursor::pos())))
+                return;
+            if (QApplication::activePopupWidget() || (m_all_tabs_popover && m_all_tabs_popover->isVisible()))
+                return;
+            show_all_tabs();
+        });
+
+        m_all_tabs_dismiss_timer = new QTimer(this);
+        m_all_tabs_dismiss_timer->setSingleShot(true);
+        m_all_tabs_dismiss_timer->setInterval(200);
+        connect(m_all_tabs_dismiss_timer, &QTimer::timeout, this, [this]
+                {
+            if (m_all_tabs_popover && m_all_tabs_popover->isVisible() && !pointer_is_over_all_tabs())
+                m_all_tabs_popover->close();
+        });
+
+        // Native popovers can grab the pointer, so watch its position rather
+        // than relying on leave events from the button or the popup's children.
+        m_all_tabs_pointer_timer = new QTimer(this);
+        m_all_tabs_pointer_timer->setInterval(50);
+        connect(m_all_tabs_pointer_timer, &QTimer::timeout, this, [this]
+                {
+            auto position = QCursor::pos();
+            if (pointer_is_over_all_tabs())
+                m_all_tabs_dismiss_timer->stop();
+            else if (position != m_all_tabs_last_pointer_position && !m_all_tabs_dismiss_timer->isActive())
+                m_all_tabs_dismiss_timer->start();
+            m_all_tabs_last_pointer_position = position;
+        });
+
+        // The search button stays above New Tab in both sidebar widths.
+        m_session_tabs_header = new QWidget(this);
+        m_session_tabs_header->setObjectName("ModoSessionTabsHeader");
+        m_session_tabs_header->installEventFilter(this);
+        m_session_tabs_label = new QLabel("Session Tabs", m_session_tabs_header);
+        m_session_tabs_label->setAttribute(Qt::WA_TransparentForMouseEvents);
+        auto heading_font = ChromeStyle::chrome_title_font(font());
+        heading_font.setPointSizeF(11);
+        heading_font.setWeight(QFont::Medium);
+        m_session_tabs_label->setFont(heading_font);
+        auto *session_header_layout = new QHBoxLayout(m_session_tabs_header);
+        session_header_layout->setContentsMargins(0, 0, 0, 0);
+        session_header_layout->setSpacing(8);
+        session_header_layout->addWidget(m_session_tabs_label, 1, Qt::AlignVCenter);
+        session_header_layout->addWidget(m_all_tabs_button, 0, Qt::AlignVCenter);
+        m_session_tabs_header->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         // NB: The room around and between the buttons is empty chrome, which moves the window like the rest of it.
-        m_tab_header_buttons->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+        m_session_tabs_header->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
         m_vertical_tabs_expanded_width = clamp(m_vertical_tabs_expanded_width, minimum_vertical_tabs_expanded_width(), VERTICAL_TABS_MAX_EXPANDED_WIDTH);
 
         if constexpr (use_native_macos_window_controls())
@@ -3955,7 +3999,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_vertical_tabs_expanded = expanded;
             set_vertical_tabs_hover_expanded(false);
             rebuild_layout();
-            float_sidebar_buttons_while_toggling();
+            float_sidebar_toggle_while_toggling();
             slide_page_with_toggling_sidebar();
             return;
         }
@@ -3973,9 +4017,9 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tabs_toggling = true;
         m_vertical_tabs_toggle_progress = 0.0;
         // NB: The pictures of the buttons are taken where they are, before the layout changes.
-        float_sidebar_buttons_while_toggling();
+        float_sidebar_toggle_while_toggling();
         rebuild_layout();
-        float_sidebar_buttons_while_toggling();
+        float_sidebar_toggle_while_toggling();
 
         if (!m_vertical_tabs_toggle_animation)
         {
@@ -3991,7 +4035,7 @@ QLabel#LadybirdTabPreviewURL {{
             update_tab_layout();
             // NB: The pinned tiles move with the toggle, even on a step that leaves the tabs' width as it was.
             m_tab_bar->refresh_tab_layout();
-            float_sidebar_buttons_while_toggling();
+            float_sidebar_toggle_while_toggling();
             slide_page_with_toggling_sidebar();
             update_vertical_tabs_content_overlay(); });
             connect(m_vertical_tabs_toggle_animation, &QVariantAnimation::finished, this, [this]
@@ -4002,25 +4046,21 @@ QLabel#LadybirdTabPreviewURL {{
                 m_vertical_tabs_expanded = false;
             }
             rebuild_layout();
-            float_sidebar_buttons_while_toggling();
+            float_sidebar_toggle_while_toggling();
             slide_page_with_toggling_sidebar(); });
         }
         m_vertical_tabs_toggle_animation->start();
     }
 
-    // The all-tabs button sits after the window controls, in the toolbar beside the collapsed sidebar and in the open sidebar's
-    // top row alike, and the sidebar's toggle sits after it, or at the edge of the open sidebar's top row. While the
-    // sidebar opens or closes, neither layout holds them, so pictures of the button and toggle stand in.
-    void TabWidget::float_sidebar_buttons_while_toggling()
+    // The sidebar toggle moves between the toolbar and the sidebar's top row.
+    // A picture stands in while the sidebar opens or closes.
+    void TabWidget::float_sidebar_toggle_while_toggling()
     {
         auto floats = m_vertical_tabs_toggling && !vertical_tabs_are_on_right();
         if (!floats)
         {
-            for (auto *image : {m_floating_tab_header_buttons, m_floating_sidebar_toggle})
-            {
-                if (image)
-                    image->hide();
-            }
+            if (m_floating_sidebar_toggle)
+                m_floating_sidebar_toggle->hide();
             return;
         }
 
@@ -4046,7 +4086,6 @@ QLabel#LadybirdTabPreviewURL {{
             image->show();
             image->raise();
         };
-        make_image(m_floating_tab_header_buttons, *m_tab_header_buttons);
         make_image(m_floating_sidebar_toggle, *m_vertical_tabs_toggle_button);
 
         auto column_origin = m_vertical_tab_bar_column->mapTo(this, QPoint());
@@ -4054,13 +4093,10 @@ QLabel#LadybirdTabPreviewURL {{
         auto center_y = [&](QWidget const &image)
         { return column_origin.y() + ((toolbar_height - image.height()) / 2); };
 
-        auto &tab_header_buttons = *m_floating_tab_header_buttons;
         auto &toggle = *m_floating_sidebar_toggle;
-        auto header_x = column_origin.x() + (vertical_tabs_hold_window_controls() ? NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + WINDOW_CONTROL_TO_HEADER_BUTTON_GAP : vertical_tabs_side_margin(true));
-        auto collapsed_toggle_x = header_x + tab_header_buttons.width() + m_toolbar->sidebar_slot().layout()->spacing();
+        auto collapsed_toggle_x = column_origin.x() + (vertical_tabs_hold_window_controls() ? NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + WINDOW_CONTROL_TO_HEADER_BUTTON_GAP : vertical_tabs_side_margin(true));
         auto at_edge_x = column_origin.x() + current_vertical_tabs_width() - vertical_tabs_side_margin(true) - SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN - toggle.width();
         toggle.move(max(collapsed_toggle_x, at_edge_x), center_y(toggle));
-        tab_header_buttons.move(header_x, center_y(tab_header_buttons));
     }
 
     // While the sidebar on the left opens or closes, the page and its toolbar slide along with the sidebar's edge, so neither
@@ -4082,7 +4118,7 @@ QLabel#LadybirdTabPreviewURL {{
             return;
         }
         // NB: The toolbar's contents start where they sit beside the collapsed sidebar, until the sidebar's edge reaches them.
-        m_toolbar->set_leading_room(max(0, m_toolbar->lead_beside_collapsed_sidebar(*m_tab_header_buttons, COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE) - current_vertical_tabs_width()));
+        m_toolbar->set_leading_room(max(0, m_toolbar->lead_beside_collapsed_sidebar(COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE) - current_vertical_tabs_width()));
         auto page_width = m_vertical_tabs_content->width() - min(m_vertical_tabs_toggle_from_width, m_vertical_tabs_toggle_to_width);
         m_page_column->setGeometry(current_vertical_tabs_width(), 0, page_width, m_vertical_tabs_content->height());
     }
@@ -4294,7 +4330,15 @@ QLabel#LadybirdTabPreviewURL {{
             update_tab_layout();
         }
 
-        auto is_vertical_tabs_hover_target = watched == m_vertical_tab_bar_column || watched == m_tab_bar || watched == m_new_tab_button;
+        if (watched == m_all_tabs_button && m_all_tabs_hover_timer)
+        {
+            if (event->type() == QEvent::Enter && !(m_all_tabs_popover && m_all_tabs_popover->isVisible()))
+                m_all_tabs_hover_timer->start();
+            else if (event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::MouseButtonPress)
+                m_all_tabs_hover_timer->stop();
+        }
+
+        auto is_vertical_tabs_hover_target = watched == m_vertical_tab_bar_column || watched == m_tab_bar || watched == m_new_tab_button || watched == m_session_tabs_header || watched == m_all_tabs_button;
 
         if (is_vertical_tabs_hover_target)
         {
@@ -4454,6 +4498,9 @@ QLabel#LadybirdTabPreviewURL {{
         if (!m_vertical_tabs_content->isVisible())
             return false;
 
+        if (m_all_tabs_popover && m_all_tabs_popover->isVisible() && pointer_is_over_all_tabs())
+            return true;
+
         if (m_vertical_tab_bar_column->underMouse() || m_tab_bar->underMouse() || m_new_tab_button->underMouse())
             return true;
 
@@ -4499,13 +4546,12 @@ QLabel#LadybirdTabPreviewURL {{
         return VERTICAL_TABS_TOP_MARGIN - VERTICAL_TAB_BAR_END_ROOM + toolbar_line_height;
     }
 
-    // On macOS, the open sidebar is at its narrowest when its all-tabs button and toggle sit where they
-    // do beside the collapsed sidebar, so none of them moves as it toggles.
+    // On macOS, leave room for the native window controls and the sidebar toggle.
     int TabWidget::minimum_vertical_tabs_expanded_width() const
     {
-        if (!use_native_macos_window_controls() || !m_tab_header_buttons)
+        if (!use_native_macos_window_controls())
             return VERTICAL_TABS_MIN_EXPANDED_WIDTH;
-        return NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + WINDOW_CONTROL_TO_HEADER_BUTTON_GAP + m_tab_header_buttons->sizeHint().width() + SIDEBAR_TOGGLE_MINIMUM_GAP + VERTICAL_TABS_TOGGLE_BUTTON_SIZE + SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN + vertical_tabs_side_margin(true);
+        return max(VERTICAL_TABS_MIN_EXPANDED_WIDTH, NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + WINDOW_CONTROL_TO_HEADER_BUTTON_GAP + SIDEBAR_TOGGLE_MINIMUM_GAP + VERTICAL_TABS_TOGGLE_BUTTON_SIZE + SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN + vertical_tabs_side_margin(true));
     }
 
     // How far the opening or closing sidebar is from open, from 0 when open to 1 when collapsed.
@@ -4650,11 +4696,14 @@ QLabel#LadybirdTabPreviewURL {{
         m_new_tab_button->show();
         // The all-tabs button sits after the traffic lights, and first on the strip where the window controls are on the
         // other side. The first tab's room for its foot takes part of the gap after it.
-        m_tab_header_buttons->setParent(m_tab_bar_row);
-        m_tab_header_buttons->show();
+        m_session_tabs_header->setParent(m_tab_bar_row);
+        m_session_tabs_label->hide();
+        m_session_tabs_header->setFixedSize(ALL_TABS_BUTTON_SIZE);
+        m_session_tabs_header->layout()->setContentsMargins(0, 0, 0, 0);
+        m_session_tabs_header->show();
         auto add_tab_header_buttons = [&]
         {
-            m_tab_bar_row_layout->addWidget(m_tab_header_buttons, 0, Qt::AlignBottom);
+            m_tab_bar_row_layout->addWidget(m_session_tabs_header, 0, Qt::AlignBottom);
             m_tab_bar_row_layout->addSpacing(TAB_HEADER_BUTTON_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM);
         };
         if constexpr (use_native_macos_window_controls())
@@ -4708,12 +4757,36 @@ QLabel#LadybirdTabPreviewURL {{
         return days == 1 ? QStringLiteral("Yesterday") : qformatted("{} days ago", days);
     }
 
+    bool TabWidget::pointer_is_over_all_tabs() const
+    {
+        auto position = QCursor::pos();
+        if (m_all_tabs_button->isVisible() && m_all_tabs_button->rect().contains(m_all_tabs_button->mapFromGlobal(position)))
+            return true;
+        if (!m_all_tabs_popover || !m_all_tabs_popover->isVisible())
+            return false;
+        auto &card = m_all_tabs_popover->card();
+        return card.rect().contains(card.mapFromGlobal(position));
+    }
+
     void TabWidget::show_all_tabs()
     {
+        m_all_tabs_hover_timer->stop();
         if (!m_all_tabs_popover)
         {
             m_all_tabs_popover = new AllTabsPopover(this);
             m_all_tabs_popover->update_chrome_style(palette());
+            m_all_tabs_popover->on_visibility_change = [this](bool visible)
+            {
+                m_all_tabs_dismiss_timer->stop();
+                if (visible) {
+                    // Opening with the keyboard leaves the popup open until
+                    // the pointer actually moves, even if it starts outside.
+                    m_all_tabs_last_pointer_position = QCursor::pos();
+                    m_all_tabs_pointer_timer->start();
+                } else {
+                    m_all_tabs_pointer_timer->stop();
+                }
+            };
             m_all_tabs_popover->on_tab_activated = [this](size_t index)
             {
                 if (static_cast<int>(index) < count())
@@ -4818,18 +4891,12 @@ QLabel#LadybirdTabPreviewURL {{
         }
 
         auto *slot_layout = static_cast<QBoxLayout *>(slot.layout());
-        if (m_tab_header_buttons->parentWidget() != &slot)
-        {
-            m_tab_header_buttons->setParent(&slot);
-            slot_layout->insertWidget(0, m_tab_header_buttons, 0, Qt::AlignVCenter);
-        }
         if (m_vertical_tabs_toggle_button->parentWidget() != &slot)
         {
             m_vertical_tabs_toggle_button->setParent(&slot);
             m_vertical_tabs_toggle_button->setFixedSize(COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE);
-            slot_layout->insertWidget(1, m_vertical_tabs_toggle_button, 0, Qt::AlignVCenter);
+            slot_layout->insertWidget(0, m_vertical_tabs_toggle_button, 0, Qt::AlignVCenter);
         }
-        m_tab_header_buttons->show();
         m_vertical_tabs_toggle_button->show();
         slot.show();
     }
@@ -4855,9 +4922,7 @@ QLabel#LadybirdTabPreviewURL {{
         if (m_vertical_tabs_expanded)
         {
             // The open sidebar runs the full height of the window. Its top row sits beside the toolbar, and holds the
-            // window controls when they are on its side, then the all-tabs button where it is beside the
-            // collapsed sidebar, and the sidebar's toggle at the edge toward the page.
-            // NB: On the right, the all-tabs button keeps as clear of the window's edge as the toggle is of the page.
+            // window controls when they are on its side, and the sidebar's toggle at the edge toward the page.
             top_row_layout->setContentsMargins(vertical_tabs_are_on_right() ? SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN : 0, 0, SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN, 0);
             top_row_layout->addStrut(WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar()));
             m_vertical_tabs_toggle_button->setParent(m_vertical_tab_bar_column);
@@ -4869,13 +4934,11 @@ QLabel#LadybirdTabPreviewURL {{
                 top_row_layout->addWidget(m_vertical_tabs_toggle_button, 0, Qt::AlignVCenter);
                 top_row_layout->addSpacing(SIDEBAR_TOGGLE_MINIMUM_GAP);
                 top_row_layout->addStretch(1);
-                top_row_layout->addWidget(m_tab_header_buttons, 0, Qt::AlignVCenter);
             }
             else
             {
                 if (vertical_tabs_hold_window_controls())
                     top_row_layout->addSpacing(NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + WINDOW_CONTROL_TO_HEADER_BUTTON_GAP - vertical_tabs_side_margin(true));
-                top_row_layout->addWidget(m_tab_header_buttons, 0, Qt::AlignVCenter);
                 top_row_layout->addStretch(1);
                 top_row_layout->addSpacing(SIDEBAR_TOGGLE_MINIMUM_GAP);
                 top_row_layout->addWidget(m_vertical_tabs_toggle_button, 0, Qt::AlignVCenter);
@@ -4883,15 +4946,12 @@ QLabel#LadybirdTabPreviewURL {{
         }
         else
         {
-            // The collapsed rail holds only tabs. The all-tabs button and the sidebar's toggle move to the
-            // toolbar, after the window controls (see place_collapsed_sidebar_buttons()). Its tabs start as far below the
-            // toolbar as the open sidebar's start below its top row.
+            // The sidebar toggle moves to the toolbar. The session search button
+            // remains in the rail, directly above New Tab.
             m_vertical_tab_bar_column_layout->addSpacing(VERTICAL_TABS_TOP_MARGIN - VERTICAL_TAB_BAR_END_ROOM);
         }
         if (m_vertical_tabs_expanded)
         {
-            m_tab_header_buttons->setParent(m_vertical_tab_bar_column);
-            m_tab_header_buttons->show();
             m_vertical_tab_bar_column_layout->addLayout(top_row_layout);
             m_vertical_tabs_header_spacer = new QSpacerItem(0, vertical_tabs_header_spacing(), QSizePolicy::Fixed, QSizePolicy::Fixed);
             m_vertical_tab_bar_column_layout->addItem(m_vertical_tabs_header_spacer);
@@ -4901,6 +4961,9 @@ QLabel#LadybirdTabPreviewURL {{
             delete top_row_layout;
         }
 
+        m_session_tabs_header->setParent(m_vertical_tab_bar_column);
+        m_session_tabs_header->show();
+        m_vertical_tab_bar_column_layout->addWidget(m_session_tabs_header, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
         m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
         m_vertical_tab_bar_column_layout->addWidget(m_tab_bar);
         m_vertical_tab_bar_column_layout->addStretch(1);
@@ -5140,6 +5203,12 @@ QLabel#LadybirdTabPreviewURL {{
         if (m_new_tab_button->minimumSize() != button_size || m_new_tab_button->maximumSize() != button_size)
             m_new_tab_button->setFixedSize(button_size);
         m_new_tab_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        m_session_tabs_header->setFixedSize(button_size);
+        auto *header_layout = static_cast<QHBoxLayout *>(m_session_tabs_header->layout());
+        header_layout->setContentsMargins(expanded ? VERTICAL_TAB_CONTENT_LEADING_INSET : 0, 0, expanded ? 8 : 0, 0);
+        header_layout->setAlignment(expanded ? Qt::AlignVCenter : Qt::AlignCenter);
+        auto heading_width = m_session_tabs_label->sizeHint().width() + m_all_tabs_button->width() + header_layout->spacing() + header_layout->contentsMargins().left() + header_layout->contentsMargins().right();
+        m_session_tabs_label->setVisible(expanded && tab_width >= heading_width);
     }
 
     void TabWidget::update_tab_layout()
@@ -5166,7 +5235,7 @@ QLabel#LadybirdTabPreviewURL {{
         // Everything on the strip but the tab bar: its margins, the window controls, and the new tab button with its gap.
         auto margins = m_tab_bar_row_layout->contentsMargins();
         auto controls_width = margins.left() + margins.right() + HORIZONTAL_NEW_TAB_BUTTON_GAP + m_new_tab_button->width() + HORIZONTAL_TAB_END_ROOM + HORIZONTAL_TAB_STRIP_DRAG_SPACE;
-        controls_width += m_tab_header_buttons->sizeHint().width() + TAB_HEADER_BUTTON_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM;
+        controls_width += m_session_tabs_header->sizeHint().width() + TAB_HEADER_BUTTON_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM;
         if (!m_window_controls->isHidden())
             controls_width += m_window_controls->width() + (use_native_macos_window_controls() ? WINDOW_CONTROL_TO_HEADER_BUTTON_GAP : 0);
 
@@ -5251,6 +5320,9 @@ QLabel#LadybirdTabPreviewURL {{
 
         m_is_updating_chrome_style = true;
         auto style_sheet = ChromeStyle::tab_widget_style_sheet(Theme::chrome_palette(*this));
+        auto heading_palette = m_session_tabs_label->palette();
+        heading_palette.setColor(QPalette::WindowText, Theme::chrome(*this).muted);
+        m_session_tabs_label->setPalette(heading_palette);
         m_tab_bar_row->setStyleSheet(style_sheet);
         m_vertical_tab_bar_column->setStyleSheet(style_sheet);
         m_vertical_tabs_content_separator->setStyleSheet(style_sheet);

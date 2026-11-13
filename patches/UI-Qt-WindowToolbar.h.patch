@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/WindowToolbar.h b/ladybird/UI/Qt/WindowToolbar.h
-index d3c968b4cbc..5334079e4c6 100644
+index d3c968b4cbc..d1f37736d18 100644
 --- a/ladybird/UI/Qt/WindowToolbar.h
 +++ b/ladybird/UI/Qt/WindowToolbar.h
 @@ -19,9 +19,11 @@ class QAction;
@@ -25,7 +25,7 @@ index d3c968b4cbc..5334079e4c6 100644
      QWidget& sidebar_slot() { return *m_sidebar_slot; }
      void set_window_controls_visible(bool);
 -    int lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size) const;
-+    int lead_beside_collapsed_sidebar(QWidget const& tab_header_buttons, QSize sidebar_toggle_size) const;
++    int lead_beside_collapsed_sidebar(QSize sidebar_toggle_size) const;
      void set_leading_room(int);
      void update_window_control_icons();
      void set_vertical_tabs_enabled(bool);

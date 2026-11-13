@@ -407,10 +407,9 @@ namespace Modo
         void rebuild_layout();
         void rebuild_layout_for_horizontal_tabs();
         void place_collapsed_sidebar_buttons();
-        void float_sidebar_buttons_while_toggling();
+        void float_sidebar_toggle_while_toggling();
         bool slides_page_with_toggling_sidebar() const;
         void slide_page_with_toggling_sidebar();
-        QLabel *m_floating_tab_header_buttons{nullptr};
         QLabel *m_floating_sidebar_toggle{nullptr};
         // Where the toolbar's slot for the buttons ends when the sidebar starts to open, in the window. The slot keeps
         // ending there until the sidebar is open, so the toolbar's other buttons stay in place under the sidebar.
@@ -434,6 +433,7 @@ namespace Modo
         void update_tab_chrome_visibility();
         void recreate_icons();
         void update_vertical_tabs_toggle_icon();
+        bool pointer_is_over_all_tabs() const;
         void update_chrome_style();
         void update_vertical_tabs_overlay_geometry();
         void update_vertical_tabs_content_overlay();
@@ -451,11 +451,16 @@ namespace Modo
         QStackedWidget *m_stacked_widget{nullptr};
         QToolButton *m_new_tab_button{nullptr};
         QToolButton *m_all_tabs_button{nullptr};
+        QTimer *m_all_tabs_hover_timer{nullptr};
+        QTimer *m_all_tabs_pointer_timer{nullptr};
+        QTimer *m_all_tabs_dismiss_timer{nullptr};
+        QPoint m_all_tabs_last_pointer_position;
         AllTabsPopover *m_all_tabs_popover{nullptr};
         bool m_all_tabs_entries_update_is_pending{false};
         Vector<WebView::SessionWindowId> m_recently_closed_unit_ids;
-        // The all-tabs button and its surrounding draggable header area.
-        QWidget *m_tab_header_buttons{nullptr};
+        // The session heading and all-tabs button above New Tab.
+        QWidget *m_session_tabs_header{nullptr};
+        QLabel *m_session_tabs_label{nullptr};
         QToolButton *m_vertical_tabs_toggle_button{nullptr};
         QToolButton *m_minimize_window_button{nullptr};
         QToolButton *m_maximize_window_button{nullptr};
