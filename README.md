@@ -14,6 +14,15 @@ window leaves its children in the original window. Pinned parents display as
 rows so their children can be collapsed. Tree relationships currently last for
 the lifetime of the window; restored sessions start with a flat list.
 
+The sidebar's profile switcher sits at the bottom of the tab bar as a horizontal
+row of colored circles. Hover a circle to see its profile name. The current
+profile has an outer ring; click another circle to open its profile in a separate
+window. Scroll over the row when the circles do not all fit. The collapsed rail
+shows the current profile's circle. The list refreshes automatically. Create a
+profile by launching Ladybird with `--profile <name>`.
+Custom-path and temporary profiles appear as the current profile when in use;
+they are not registered for discovery in other windows.
+
 Update Ladybird to the latest upstream `master` with `mise run sync-ladybird`.
 The script backs up local Ladybird changes, fast-forwards upstream, reapplies
 Modo's changes, and regenerates `patches/`. It retains the backup commit and

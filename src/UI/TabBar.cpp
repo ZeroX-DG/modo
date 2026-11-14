@@ -14,6 +14,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibWebView/HistoryStore.h>
 #include <UI/BrowserWindow.h>
+#include <UI/ProfileSwitcher.h>
 #include <UI/Qt/AllTabsPopover.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/ApplicationActions.h>
@@ -3714,6 +3715,9 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_dismiss_timer->start();
         m_all_tabs_last_pointer_position = position; });
 
+        m_profile_switcher = new ProfileSwitcher(this);
+        m_profile_switcher->installEventFilter(this);
+
         // The search button stays above New Tab in both sidebar widths.
         m_session_tabs_header = new QWidget(this);
         m_session_tabs_header->setObjectName("ModoSessionTabsHeader");
@@ -4518,7 +4522,7 @@ QLabel#LadybirdTabPreviewURL {{
                 m_all_tabs_hover_timer->stop();
         }
 
-        auto is_vertical_tabs_hover_target = watched == m_vertical_tab_bar_column || watched == m_tab_bar || watched == m_new_tab_button || watched == m_session_tabs_header || watched == m_all_tabs_button;
+        auto is_vertical_tabs_hover_target = watched == m_vertical_tab_bar_column || watched == m_tab_bar || watched == m_new_tab_button || watched == m_profile_switcher || watched == m_session_tabs_header || watched == m_all_tabs_button;
 
         if (is_vertical_tabs_hover_target)
         {
@@ -4857,6 +4861,7 @@ QLabel#LadybirdTabPreviewURL {{
 
     void TabWidget::rebuild_layout_for_horizontal_tabs()
     {
+        m_profile_switcher->hide();
         m_tab_bar_row->setMinimumHeight(HORIZONTAL_TAB_STRIP_HEIGHT);
         m_tab_bar_row_layout->setSpacing(0);
         m_tab_bar_row_layout->setContentsMargins(HORIZONTAL_TAB_STRIP_LEADING_MARGIN, HORIZONTAL_TAB_STRIP_HEIGHT - HORIZONTAL_TAB_HEIGHT, 8, 0);
@@ -5150,6 +5155,9 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
         m_vertical_tab_bar_column_layout->addWidget(m_tab_bar);
         m_vertical_tab_bar_column_layout->addStretch(1);
+        m_profile_switcher->setParent(m_vertical_tab_bar_column);
+        m_vertical_tab_bar_column_layout->addSpacing(8);
+        m_vertical_tab_bar_column_layout->addWidget(m_profile_switcher, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
     }
 
     // A divider runs along the sidebar's edge toward the page.
@@ -5385,6 +5393,9 @@ QLabel#LadybirdTabPreviewURL {{
         m_new_tab_button->setText("New Tab");
         m_new_tab_button->setToolButtonStyle(expanded ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
         auto tab_width = vertical_tabs_tab_width();
+        m_profile_switcher->setFixedWidth(tab_width);
+        m_profile_switcher->set_compact(!expanded);
+        m_profile_switcher->show();
         auto button_size = QSize{tab_width, VERTICAL_TAB_HEIGHT};
         if (m_new_tab_button->minimumSize() != button_size || m_new_tab_button->maximumSize() != button_size)
             m_new_tab_button->setFixedSize(button_size);
@@ -5392,6 +5403,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_session_tabs_header->setFixedSize(button_size);
         auto *header_layout = static_cast<QHBoxLayout *>(m_session_tabs_header->layout());
         header_layout->setContentsMargins(expanded ? VERTICAL_TAB_CONTENT_LEADING_INSET : 0, 0, expanded ? 8 : 0, 0);
+        m_profile_switcher->layout()->setContentsMargins(header_layout->contentsMargins());
         header_layout->setAlignment(expanded ? Qt::AlignVCenter : Qt::AlignCenter);
         auto heading_width = m_session_tabs_label->sizeHint().width() + m_all_tabs_button->width() + header_layout->spacing() + header_layout->contentsMargins().left() + header_layout->contentsMargins().right();
         m_session_tabs_label->setVisible(expanded && tab_width >= heading_width);

@@ -57,6 +57,7 @@ namespace Ladybird
 
     class AllTabsPopover;
     class LadybirdButton;
+    class ProfileSwitcher;
     class SandboxOffBar;
 
     class TabMicrophoneIndicator;
@@ -467,6 +468,7 @@ namespace Ladybird
         AllTabsPopover *m_all_tabs_popover{nullptr};
         bool m_all_tabs_entries_update_is_pending{false};
         Vector<SessionWindowId> m_recently_closed_unit_ids;
+        ProfileSwitcher *m_profile_switcher{nullptr};
         // The session heading and all-tabs button above New Tab.
         QWidget *m_session_tabs_header{nullptr};
         QLabel *m_session_tabs_label{nullptr};

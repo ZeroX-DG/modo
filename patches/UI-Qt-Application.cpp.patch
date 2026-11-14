@@ -1,8 +1,27 @@
 diff --git a/ladybird/UI/Qt/Application.cpp b/ladybird/UI/Qt/Application.cpp
-index 339f16bc0b1..2e431d75846 100644
+index 339f16bc0b1..9e8e35465cc 100644
 --- a/ladybird/UI/Qt/Application.cpp
 +++ b/ladybird/UI/Qt/Application.cpp
-@@ -2163,10 +2163,19 @@ BrowserWindow* Application::window_for_new_tab(Optional<u64> source_view_id, Web
+@@ -874,6 +874,9 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
+     auto state = initial_state.release_value();
+     m_hub_connection->did_initialize();
+ 
++    m_current_profile_identifier = state.profile_identifier;
++    m_current_profile_identity = state.profile_identity;
++
+     m_settings = make<WebView::Settings>(WebView::Settings::create_from_json(TRY(JsonValue::from_string(state.settings_json))));
+     create_session_store(state.data_directory, state.persists_sessions);
+     create_history_store(state.data_directory, state.uses_sql_database);
+@@ -1094,6 +1097,8 @@ void Application::create_platform_actions()
+ {
+ #ifndef LADYBIRD_HUB_IN_OWN_PROCESS
+     auto& hub = WebView::Application::the();
++    m_current_profile_identifier = WebView::Application::profile().identifier();
++    m_current_profile_identity = WebView::Application::profile().paths().identity;
+ 
+     m_settings = make<WebView::Settings>(WebView::Settings::create_from_json(WebView::Application::settings().serialize_json()));
+     create_session_store(WebView::Application::profile().paths().data, hub.persists_sessions());
+@@ -2163,10 +2168,19 @@ BrowserWindow* Application::window_for_new_tab(Optional<u64> source_view_id, Web
      return nullptr;
  }
  
@@ -23,7 +42,7 @@ index 339f16bc0b1..2e431d75846 100644
      else
          new_window({}, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, view_id);
  }
-@@ -2179,7 +2188,9 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
+@@ -2179,7 +2193,9 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
          return;
      }
  
@@ -34,7 +53,7 @@ index 339f16bc0b1..2e431d75846 100644
  }
  
  void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
-@@ -2198,13 +2209,12 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
+@@ -2198,13 +2214,12 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
      }
  
      auto& window = active_window();
@@ -52,7 +71,7 @@ index 339f16bc0b1..2e431d75846 100644
      }
  }
  
-@@ -2222,7 +2232,9 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
+@@ -2222,7 +2237,9 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
          return;
      }
  

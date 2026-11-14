@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/CMakeLists.txt b/ladybird/UI/Qt/CMakeLists.txt
-index 9d7b343615f..9f000bff687 100644
+index 9d7b343615f..2724a6bb0fc 100644
 --- a/ladybird/UI/Qt/CMakeLists.txt
 +++ b/ladybird/UI/Qt/CMakeLists.txt
 @@ -26,7 +26,7 @@ add_library(ladybird_impl STATIC
@@ -11,7 +11,15 @@ index 9d7b343615f..9f000bff687 100644
      ChromeStyle.cpp
      ContextMenus.cpp
      CrashReportReviewWidget.cpp
-@@ -67,7 +67,7 @@ add_library(ladybird_impl STATIC
+@@ -47,6 +47,7 @@ add_library(ladybird_impl STATIC
+     NativeTextEditingLineEdit.cpp
+     NativeWindowContainer.cpp
+     PerformanceMonitorWidget.cpp
++    "${LADYBIRD_SOURCE_DIR}/../src/UI/ProfileSwitcher.cpp"
+     PermissionPromptPopover.cpp
+     PictureInPictureWindow.cpp
+     PlainText.cpp
+@@ -67,7 +68,7 @@ add_library(ladybird_impl STATIC
      SuggestionProvider.cpp
      SystemAppearance.cpp
      Tab.cpp
