@@ -1,26 +1,8 @@
 diff --git a/ladybird/UI/Qt/WindowToolbar.h b/ladybird/UI/Qt/WindowToolbar.h
-index d3c968b4cbc..d1f37736d18 100644
+index 42d7d3726ac..3aee51299a9 100644
 --- a/ladybird/UI/Qt/WindowToolbar.h
 +++ b/ladybird/UI/Qt/WindowToolbar.h
-@@ -19,9 +19,11 @@ class QAction;
- class QHBoxLayout;
- class QToolButton;
- 
-+
-+namespace Modo { class BrowserWindow; }
-+
- namespace Ladybird {
- 
--class BrowserWindow;
- class DownloadsButton;
- class DownloadsPopover;
- class LocationEdit;
-@@ -48,11 +50,11 @@ public:
-     void bind(Tab*);
-     void release_location_edit(Tab&);
- 
--    // While the sidebar is collapsed, the toolbar holds the Ladybird button and the sidebar's toggle, after the window
-+    // While the sidebar is collapsed, the toolbar holds the all-tabs button and the sidebar's toggle, after the window
+@@ -67,7 +67,7 @@ public:
      // controls, here.
      QWidget& sidebar_slot() { return *m_sidebar_slot; }
      void set_window_controls_visible(bool);
@@ -29,12 +11,3 @@ index d3c968b4cbc..d1f37736d18 100644
      void set_leading_room(int);
      void update_window_control_icons();
      void set_vertical_tabs_enabled(bool);
-@@ -71,7 +73,7 @@ private:
-     virtual void download_updated(WebView::FileDownloader::Download const&) override;
-     virtual void download_removed(u64, WebView::IsPrivate) override;
- 
--    BrowserWindow& browser_window() const;
-+    Modo::BrowserWindow& browser_window() const;
-     void show_tab(Tab&);
-     void show_location_edit(LocationEdit*);
-     QToolButton* create_navigation_history_toolbar_button(QWidget& parent, QAction&, int direction);

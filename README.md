@@ -14,3 +14,14 @@ window leaves its children in the original window. Pinned parents display as
 rows so their children can be collapsed. Tree relationships currently last for
 the lifetime of the window; restored sessions start with a flat list.
 
+Update Ladybird to the latest upstream `master` with `mise run sync-ladybird`.
+The script backs up local Ladybird changes, fast-forwards upstream, reapplies
+Modo's changes, and regenerates `patches/`. It retains the backup commit and
+stash, and stops if changes conflict. Resolve any reported conflicts and stage
+the resolved files in `ladybird/`, then run `./scripts/patches.sh generate`.
+Review and commit the updated patches in the Modo repository.
+The custom code in `src/UI/` may also need adapting to upstream API changes.
+
+Use `mise run sync-ladybird --build` to build afterward, or run `mise run dev`
+separately to build and launch the browser.
+

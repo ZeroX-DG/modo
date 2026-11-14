@@ -13,13 +13,14 @@
 #include <AK/kmalloc.h>
 #include <LibCore/EventLoop.h>
 #include <LibWebView/HistoryStore.h>
-#include <LibWebView/SessionStore.h>
+#include <UI/BrowserWindow.h>
 #include <UI/Qt/AllTabsPopover.h>
 #include <UI/Qt/Application.h>
-#include <UI/BrowserWindow.h>
+#include <UI/Qt/ApplicationActions.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/SessionStore.h>
 #if defined(AK_OS_MACOS)
 #include <UI/Qt/MacWindow.h>
 #endif
@@ -27,14 +28,16 @@
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
+#include <UI/Qt/SandboxOffBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
-#include <UI/TabBar.h>
 #include <UI/Qt/Theme.h>
+#include <UI/TabBar.h>
 #if defined(LADYBIRD_HAS_WAYLAND_CLIENT)
 #include <UI/Qt/WaylandWindow.h>
 #endif
 #include <UI/Qt/WindowControlButton.h>
+#include <UI/Qt/WindowControlsReveal.h>
 
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -50,6 +53,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
+#include <QGraphicsOpacityEffect>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QHBoxLayout>
@@ -57,8 +61,8 @@
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLinearGradient>
-#include <QMimeData>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -79,10 +83,8 @@
 #include <QWindow>
 #include <QtMath>
 
-namespace Modo
+namespace Ladybird
 {
-
-    using namespace Ladybird;
 
     static constexpr auto LADYBIRD_TAB_MIME_TYPE = "application/x-ladybird-tab";
     static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 35;
@@ -214,6 +216,9 @@ namespace Modo
     static constexpr int SIDEBAR_ROW_AUDIO_BUTTON_SIZE = 22;
     static constexpr int SIDEBAR_ROW_AUDIO_ICON_SIZE = 16;
     static constexpr int SIDEBAR_ROW_BUTTON_GAP = 4;
+    // A sidebar row's close button is lighter than the muted color at rest.
+    static constexpr QRgb SIDEBAR_ROW_QUIET_CLOSE_ICON_LIGHT = 0x9C9CA3;
+    static constexpr QRgb SIDEBAR_ROW_QUIET_CLOSE_ICON_DARK = 0x7A7A81;
     // In the collapsed sidebar, the close button and the speaker are round badges on opposite corners of the favicon,
     // reaching a little past them.
     static constexpr int RAIL_BADGE_SIZE = 18;
@@ -257,13 +262,13 @@ namespace Modo
 
     static void show_window_context_menu(QWidget &widget, QPoint global_position)
     {
-        if (auto *top_level_window = as_if<Modo::BrowserWindow>(widget.window()))
+        if (auto *top_level_window = as_if<Ladybird::BrowserWindow>(widget.window()))
             top_level_window->show_window_context_menu(global_position);
     }
 
     static bool window_has_chrome_in_titlebar(QWidget &widget)
     {
-        auto *top_level_window = qobject_cast<Modo::BrowserWindow *>(widget.window());
+        auto *top_level_window = qobject_cast<Ladybird::BrowserWindow *>(widget.window());
         return !top_level_window || top_level_window->has_chrome_in_titlebar();
     }
 
@@ -274,8 +279,8 @@ namespace Modo
         if (!event.mimeData()->hasFormat(LADYBIRD_TAB_MIME_TYPE))
             return false;
 
-        auto *source_window = qobject_cast<Modo::BrowserWindow *>(s_active_tab_drag_source->window());
-        auto *target_window = qobject_cast<Modo::BrowserWindow *>(target.window());
+        auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(s_active_tab_drag_source->window());
+        auto *target_window = qobject_cast<Ladybird::BrowserWindow *>(target.window());
         if (!source_window || !target_window)
             return false;
 
@@ -394,10 +399,11 @@ namespace Modo
     }
 
     // The selected tab, once it is too narrow for its favicon beside its close button, shows the close button in its
-    // favicon's place, so that it can still be closed with a click. A tab playing audio shows its speaker there instead.
-    static bool horizontal_tab_close_button_replaces_favicon(QRectF const &content_rect, QWidget const &close_button, bool is_selected, bool has_audio_button)
+    // favicon's place, so that it can still be closed with a click. A tab playing audio or using the microphone shows that
+    // there instead.
+    static bool horizontal_tab_close_button_replaces_favicon(QRectF const &content_rect, QWidget const &close_button, bool is_selected, bool has_media_indicator)
     {
-        if (!is_selected || has_audio_button)
+        if (!is_selected || has_media_indicator)
             return false;
         auto has_room_for_both = horizontal_tab_has_room_for_favicon_before(content_rect.right() - close_button.width(), content_rect.left());
         return !has_room_for_both && content_rect.width() >= close_button.width();
@@ -414,11 +420,21 @@ namespace Modo
         return rect.adjusted(TAB_CARD_SHAPE_HORIZONTAL_INSET, TAB_CARD_SHAPE_TOP_INSET, -TAB_CARD_SHAPE_HORIZONTAL_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
     }
 
-    static QColor tab_hover_surface(QPalette const &palette, qreal hover_progress)
+    static QColor tab_hover_surface(QColor color, qreal hover_progress)
     {
-        auto color = Theme::chrome(palette).hover;
         color.setAlphaF(color.alphaF() * static_cast<float>(hover_progress));
         return color;
+    }
+
+    static QColor horizontal_tab_hover_surface(QPalette const &palette, qreal hover_progress)
+    {
+        return tab_hover_surface(Theme::chrome(palette).strip_hover, hover_progress);
+    }
+
+    // NB: The sidebar is lighter than the tab strip, so tabs on it take the same hover fill as the toolbar's buttons.
+    static QColor vertical_tab_hover_surface(QPalette const &palette, qreal hover_progress)
+    {
+        return tab_hover_surface(Theme::chrome(palette).hover, hover_progress);
     }
 
     static QColor horizontal_tab_separator(QPalette const &palette)
@@ -429,16 +445,20 @@ namespace Modo
     // In the sidebar, the selected tab is raised: a card in the toolbar's color, with a fine outline and a soft shadow.
     static void paint_selected_vertical_tab(QPainter &painter, QPalette const &palette, QRectF const &shape_rect, qreal radius)
     {
-        // NB: On a dark sidebar a card of the toolbar's color barely stands out, so there the selected tab is lit instead,
-        //     and ringed with a hairline inside its edge.
+        // NB: On a dark sidebar a card of the toolbar's color barely stands out, so there the selected tab is lit instead.
+        //     The fill is enough there, and a ring would stack up with the other outlines in the sidebar. With increased
+        //     contrast, it is outlined like the active tab.
         if (Theme::is_dark(palette))
         {
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(255, 255, 255, 38));
             painter.drawRoundedRect(shape_rect, radius, radius);
-            painter.setPen(QPen(QColor(255, 255, 255, 26), 1));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRoundedRect(shape_rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+            if (auto edge = Theme::chrome(palette).active_tab_edge; edge.alpha() > 0)
+            {
+                painter.setPen(QPen(edge, 1));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRoundedRect(shape_rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+            }
             return;
         }
 
@@ -523,7 +543,7 @@ namespace Modo
             {
                 // NB: Hovered but not pressed, it lights up like the tabs beside it.
                 if (hovered && !isDown())
-                    colors->background = tab_hover_surface(Theme::chrome_palette(*this), 1.0);
+                    colors->background = vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0);
                 painter.setBrush(colors->background);
                 painter.setPen(colors->border.alpha() > 0 ? QPen(colors->border, 1) : QPen(Qt::NoPen));
                 painter.drawPath(tab_path);
@@ -742,7 +762,7 @@ QLabel#LadybirdTabPreviewURL {{
     color: {};
 }}
 )",
-                                     card_background, border, text, muted_text));
+                card_background, border, text, muted_text));
         }
 
         QFrame *m_card{nullptr};
@@ -798,7 +818,8 @@ QLabel#LadybirdTabPreviewURL {{
         AK_ALLOC_WITH_KMALLOC;
 
         TabDragCard(QWidget &parent, QPixmap pixmap)
-            : QWidget(&parent), m_pixmap(AK::move(pixmap))
+            : QWidget(&parent)
+            , m_pixmap(AK::move(pixmap))
         {
             setAttribute(Qt::WA_TransparentForMouseEvents);
             resize(m_pixmap.deviceIndependentSize().toSize());
@@ -815,7 +836,8 @@ QLabel#LadybirdTabPreviewURL {{
     };
 
     TabBar::TabBar(TabWidget *tab_widget)
-        : QTabBar(tab_widget), m_tab_widget(tab_widget)
+        : QTabBar(tab_widget)
+        , m_tab_widget(tab_widget)
     {
         setMouseTracking(true);
         setAcceptDrops(true);
@@ -828,7 +850,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_width_unlock_timer->setSingleShot(true);
         m_tab_width_unlock_timer->setInterval(TAB_WIDTH_UNLOCK_DELAY_MS);
         QObject::connect(m_tab_width_unlock_timer, &QTimer::timeout, this, [this]
-                         {
+            {
         m_locked_tab_width = {};
         // NB: QTabBar keeps its tabs' sizes until something changes them, and a font change is what lays them out anew.
         QEvent font_change(QEvent::FontChange);
@@ -846,7 +868,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_preview_pointer_timer = new QTimer(this);
         m_tab_preview_pointer_timer->setInterval(50);
         connect(m_tab_preview_pointer_timer, &QTimer::timeout, this, [this]
-                {
+            {
         auto position = mapFromGlobal(QCursor::pos());
         if (rect().contains(position))
             set_hovered_tab_index(tab_index_at(position));
@@ -861,7 +883,7 @@ QLabel#LadybirdTabPreviewURL {{
         // NB: Each frame repaints only the loading tabs, and checks again, so the ring also stops turning when the last loading
         //     tab is closed.
         connect(m_loading_ring_animation, &QVariantAnimation::valueChanged, this, [this]
-                {
+            {
         auto any_tab_loading = false;
         for (int index = 0; index < count(); ++index) {
             if (loading_ring_opacity(index) <= 0)
@@ -876,11 +898,11 @@ QLabel#LadybirdTabPreviewURL {{
         m_hover_animation->setDuration(Motion::FAST);
         m_hover_animation->setEasingCurve(Motion::enter_easing());
         connect(m_hover_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                {
+            {
         m_hover_progress = value.toReal();
         update(); });
         connect(m_hover_animation, &QVariantAnimation::finished, this, [this]
-                {
+            {
         if (m_hover_progress <= 0.0)
             m_hover_animation_tab_index = -1; });
 
@@ -890,20 +912,20 @@ QLabel#LadybirdTabPreviewURL {{
         m_selection_animation->setStartValue(0.0);
         m_selection_animation->setEndValue(1.0);
         connect(m_selection_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                {
+            {
         m_selection_progress = value.toReal();
         update_tab_button_geometry();
         update(); });
         // NB: The tab the selection moved from is kept until the tabs have also settled, as the lines beside it stay hidden
         //     until then.
         connect(m_selection_animation, &QVariantAnimation::finished, this, [this]
-                {
+            {
         if (m_layout_animation_progress >= 1.0)
             m_previously_selected_tab = nullptr;
         update(); });
         QPointer<Tab> selected_tab;
         connect(this, &QTabBar::currentChanged, this, [this, selected_tab](int index) mutable
-                {
+            {
         auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr;
         // NB: A selection that moves because its tab closed fades from the picture of the closing tab, if there is one.
         m_previously_selected_tab = selected_tab;
@@ -924,7 +946,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_layout_animation->setStartValue(0.0);
         m_layout_animation->setEndValue(1.0);
         connect(m_layout_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                {
+            {
         m_layout_animation_progress = value.toReal();
         update_tab_button_geometry();
         if (m_tab_widget) {
@@ -936,7 +958,7 @@ QLabel#LadybirdTabPreviewURL {{
         }
         update(); });
         connect(m_layout_animation, &QVariantAnimation::finished, this, [this]
-                {
+            {
         m_closing_tab.clear();
         if (m_selection_animation->state() != QAbstractAnimation::Running)
             m_previously_selected_tab = nullptr;
@@ -948,15 +970,18 @@ QLabel#LadybirdTabPreviewURL {{
         m_drop_preview_animation->setStartValue(0.0);
         m_drop_preview_animation->setEndValue(1.0);
         connect(m_drop_preview_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                {
+            {
         m_drop_preview_progress = value.toReal();
-        if (m_drop_preview_start.strip_growth != m_drop_preview_target.strip_growth)
+        if (m_drop_preview_start.strip_growth != m_drop_preview_target.strip_growth) {
             updateGeometry();
+            if (m_tab_widget && tab_layout() == TabLayout::Horizontal)
+                m_tab_widget->update_tab_layout();
+        }
         update_tab_button_geometry();
         update(); });
 
         connect(this, &QTabBar::currentChanged, this, [this](int index)
-                {
+            {
         hide_tab_preview();
         if (m_tab_widget && index >= 0)
             m_tab_widget->reveal_tab(m_tab_widget->tab(index));
@@ -1128,6 +1153,19 @@ QLabel#LadybirdTabPreviewURL {{
         update_tab_button_geometry();
     }
 
+    // A tab moved between windows takes its microphone indicator with it.
+    void TabBar::tabInserted(int index)
+    {
+        QTabBar::tabInserted(index);
+        update_microphone_indicators();
+    }
+
+    void TabBar::tabRemoved(int index)
+    {
+        QTabBar::tabRemoved(index);
+        update_microphone_indicators();
+    }
+
     void TabBar::tabLayoutChange()
     {
         QTabBar::tabLayoutChange();
@@ -1259,7 +1297,7 @@ QLabel#LadybirdTabPreviewURL {{
                 auto body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
                 if (body_rect.width() < 2 * HORIZONTAL_SELECTED_TAB_RADIUS)
                     return;
-                painter.setBrush(tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
+                painter.setBrush(horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
                 painter.setPen(Qt::NoPen);
                 painter.drawPath(horizontal_hovered_tab_path(body_rect));
             };
@@ -1351,7 +1389,7 @@ QLabel#LadybirdTabPreviewURL {{
             // NB: The hovered horizontal tabs were filled before any tab was painted.
             if (selection < 1.0 && is_hovered && is_vertical)
             {
-                painter.setBrush(tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
+                painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
                 painter.setPen(Qt::NoPen);
                 painter.drawPath(tab_path);
             }
@@ -1359,7 +1397,7 @@ QLabel#LadybirdTabPreviewURL {{
             {
                 // The pinned tiles at the top of the sidebar are always filled, so they read as a grid of buttons. The fill
                 // fades as they move into the collapsed sidebar's column, where they are not.
-                painter.setBrush(tab_hover_surface(Theme::chrome_palette(*this), 1.0 - region.collapsedness));
+                painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0 - region.collapsedness));
                 painter.setPen(Qt::NoPen);
                 painter.drawPath(tab_path);
             }
@@ -1425,7 +1463,8 @@ QLabel#LadybirdTabPreviewURL {{
                     painter.setRenderHint(QPainter::Antialiasing);
                     painter.setPen(Qt::NoPen);
                     auto backing = is_vertical ? ChromeStyle::chrome_sidebar_background(Theme::chrome_palette(*this)) : ChromeStyle::chrome_tab_strip_background(Theme::chrome_palette(*this));
-                    painter.setBrush(is_hovered ? tab_hover_surface(Theme::chrome_palette(*this), 1.0) : backing);
+                    auto hover_surface = is_vertical ? vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0) : horizontal_tab_hover_surface(Theme::chrome_palette(*this), 1.0);
+                    painter.setBrush(is_hovered ? hover_surface : backing);
                     painter.drawEllipse(dot_center, ATTENTION_DOT_RADIUS + 1.5, ATTENTION_DOT_RADIUS + 1.5);
                     painter.setBrush(Theme::accent());
                     painter.drawEllipse(dot_center, ATTENTION_DOT_RADIUS, ATTENTION_DOT_RADIUS);
@@ -1435,8 +1474,8 @@ QLabel#LadybirdTabPreviewURL {{
 
             if (is_collapsed_vertical || is_pinned_tile)
             {
-                // The audio button takes the favicon's place on a pinned tile.
-                if (is_pinned_tile && tabButton(index, QTabBar::LeftSide))
+                // The speaker and the microphone take the favicon's place on a pinned tile.
+                if (is_pinned_tile && (tabButton(index, QTabBar::LeftSide) || microphone_indicator(index)))
                     continue;
 
                 auto icon_center = shape_rect.center();
@@ -1459,21 +1498,26 @@ QLabel#LadybirdTabPreviewURL {{
                 painter.setClipRect(shape_rect, Qt::IntersectClip);
             }
             auto contents_rect = is_vertical
-                                     ? shape_rect.toAlignedRect().adjusted(VERTICAL_TAB_CONTENT_LEADING_INSET, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0)
-                                     : horizontal_tab_contents_rect(index, layout_rect).toAlignedRect();
-            if (is_vertical) {
+                ? shape_rect.toAlignedRect().adjusted(VERTICAL_TAB_CONTENT_LEADING_INSET, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0)
+                : horizontal_tab_contents_rect(index, layout_rect).toAlignedRect();
+            if (is_vertical)
+            {
                 contents_rect.setLeft(contents_rect.left() + tree_content_inset(index));
                 auto disclosure = tree_disclosure_rect(index);
-                if (!disclosure.isEmpty()) {
+                if (!disclosure.isEmpty())
+                {
                     // Move with the row during layout and drag previews.
                     disclosure.translate(tab_rect.topLeft() - visual_tab_rect(index).topLeft());
                     auto center = QRectF(disclosure).center();
                     QPainterPath arrow;
-                    if (m_tab_widget->tab_tree_collapsed(tab_for_index)) {
+                    if (m_tab_widget->tab_tree_collapsed(tab_for_index))
+                    {
                         arrow.moveTo(center + QPointF(-2, -4));
                         arrow.lineTo(center + QPointF(2, 0));
                         arrow.lineTo(center + QPointF(-2, 4));
-                    } else {
+                    }
+                    else
+                    {
                         arrow.moveTo(center + QPointF(-4, -2));
                         arrow.lineTo(center + QPointF(0, 2));
                         arrow.lineTo(center + QPointF(4, -2));
@@ -1485,9 +1529,12 @@ QLabel#LadybirdTabPreviewURL {{
                     painter.restore();
                 }
             }
-            // The speaker sits after the title, with the close button.
-            if (auto *left_button = tabButton(index, QTabBar::LeftSide); left_button && left_button->isVisible())
-                contents_rect.setRight(min(contents_rect.right(), left_button->geometry().left() - 6));
+            // The microphone and the speaker sit after the title, with the close button.
+            for (auto *indicator : {static_cast<QWidget *>(microphone_indicator(index)), tabButton(index, QTabBar::LeftSide)})
+            {
+                if (indicator && indicator->isVisible())
+                    contents_rect.setRight(min(contents_rect.right(), indicator->geometry().left() - 6));
+            }
             // NB: A horizontal tab keeps its close button's slot whether the button shows or not, so that the title ends at
             //     the same place either way.
             if (auto *right_button = tabButton(index, QTabBar::RightSide))
@@ -1503,7 +1550,8 @@ QLabel#LadybirdTabPreviewURL {{
                 //     drawing the favicon over it.
                 if (contents_rect.width() < TAB_ICON_SIZE)
                     continue;
-                if (auto *close_button = tabButton(index, QTabBar::RightSide); close_button && close_button->isVisible() && horizontal_tab_close_button_replaces_favicon(horizontal_tab_contents_rect(index, layout_rect), *close_button, is_selected, tabButton(index, QTabBar::LeftSide)))
+                if (auto *close_button = tabButton(index, QTabBar::RightSide); close_button && close_button->isVisible()
+                    && horizontal_tab_close_button_replaces_favicon(horizontal_tab_contents_rect(index, layout_rect), *close_button, is_selected, tabButton(index, QTabBar::LeftSide) || microphone_indicator(index)))
                 {
                     continue;
                 }
@@ -1647,8 +1695,10 @@ QLabel#LadybirdTabPreviewURL {{
         }
 
         m_pressed_tab = nullptr;
-        if (auto *tab = m_tab_widget->tab(tab_index)) {
-            if (!m_tab_widget->tab_has_children(tab)) {
+        if (auto *tab = m_tab_widget->tab(tab_index))
+        {
+            if (!m_tab_widget->tab_has_children(tab))
+            {
                 execute_context_menu(*tab->context_menu(), event->globalPos());
                 return;
             }
@@ -1658,10 +1708,10 @@ QLabel#LadybirdTabPreviewURL {{
             QAction toggle(m_tab_widget->tab_tree_collapsed(tab) ? "Expand child tabs" : "Collapse child tabs");
             QAction separator;
             separator.setSeparator(true);
-            connect(&toggle, &QAction::triggered, &toggle, [this, entry = QPointer<Tab>(tab)] {
-                if (entry)
-                    m_tab_widget->toggle_tab_tree(entry);
-            });
+            connect(&toggle, &QAction::triggered, &toggle, [this, entry = QPointer<Tab>(tab)]
+                {
+            if (entry)
+                m_tab_widget->toggle_tab_tree(entry); });
             menu->insertAction(menu->actions().value(0), &separator);
             menu->insertAction(&separator, &toggle);
             execute_context_menu(*menu, event->globalPos());
@@ -1722,11 +1772,13 @@ QLabel#LadybirdTabPreviewURL {{
 
     bool TabBar::eventFilter(QObject *watched, QEvent *event)
     {
+        // NB: Qt drops the pointer's moves over the microphone indicator rather than passing them on to the tab bar, so the
+        //     indicator keeps its tab hovered like the buttons do.
         auto hovered_tab_for_button = [this](QObject *button)
         {
             for (int index = 0; index < count(); ++index)
             {
-                if (tabButton(index, QTabBar::LeftSide) == button || tabButton(index, QTabBar::RightSide) == button)
+                if (tabButton(index, QTabBar::LeftSide) == button || tabButton(index, QTabBar::RightSide) == button || microphone_indicator(index) == button)
                     return index;
             }
             return -1;
@@ -1752,7 +1804,8 @@ QLabel#LadybirdTabPreviewURL {{
     {
         hide_tab_preview();
         auto pressed_tab = tab_index_at(event->pos());
-        if (pressed_tab >= 0 && event->button() == Qt::LeftButton && tree_disclosure_rect(pressed_tab).contains(event->pos())) {
+        if (pressed_tab >= 0 && event->button() == Qt::LeftButton && tree_disclosure_rect(pressed_tab).contains(event->pos()))
+        {
             m_pressed_tab = nullptr;
             m_tab_widget->toggle_tab_tree(m_tab_widget->tab(pressed_tab));
             event->accept();
@@ -1787,11 +1840,15 @@ QLabel#LadybirdTabPreviewURL {{
     void TabBar::keyPressEvent(QKeyEvent *event)
     {
         auto *entry = m_tab_widget && currentIndex() >= 0 ? m_tab_widget->tab(currentIndex()) : nullptr;
-        if (entry && tab_layout() != TabLayout::Horizontal && event->modifiers() == Qt::NoModifier) {
-            if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
+        if (entry && tab_layout() != TabLayout::Horizontal && event->modifiers() == Qt::NoModifier)
+        {
+            if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)
+            {
                 auto step = event->key() == Qt::Key_Up ? -1 : 1;
-                for (int index = currentIndex() + step; index >= 0 && index < count(); index += step) {
-                    if (!visual_tab_rect(index).isEmpty()) {
+                for (int index = currentIndex() + step; index >= 0 && index < count(); index += step)
+                {
+                    if (!visual_tab_rect(index).isEmpty())
+                    {
                         setCurrentIndex(index);
                         break;
                     }
@@ -1800,7 +1857,8 @@ QLabel#LadybirdTabPreviewURL {{
                 event->accept();
                 return;
             }
-            if (event->key() == Qt::Key_Left) {
+            if (event->key() == Qt::Key_Left)
+            {
                 if (m_tab_widget->tab_has_children(entry) && !m_tab_widget->tab_tree_collapsed(entry))
                     m_tab_widget->toggle_tab_tree(entry);
                 else if (auto *parent = m_tab_widget->tab_parent(entry))
@@ -1809,12 +1867,16 @@ QLabel#LadybirdTabPreviewURL {{
                 event->accept();
                 return;
             }
-            if (event->key() == Qt::Key_Right && m_tab_widget->tab_has_children(entry)) {
+            if (event->key() == Qt::Key_Right && m_tab_widget->tab_has_children(entry))
+            {
                 if (m_tab_widget->tab_tree_collapsed(entry))
                     m_tab_widget->toggle_tab_tree(entry);
-                else {
-                    for (int index = 0; index < count(); ++index) {
-                        if (m_tab_widget->tab_parent(m_tab_widget->tab(index)) == entry) {
+                else
+                {
+                    for (int index = 0; index < count(); ++index)
+                    {
+                        if (m_tab_widget->tab_parent(m_tab_widget->tab(index)) == entry)
+                        {
                             setCurrentIndex(index);
                             break;
                         }
@@ -1904,7 +1966,7 @@ QLabel#LadybirdTabPreviewURL {{
             auto dragged_tab = s_active_tab_dragged_tab;
             auto drop_index = drop_index_at(event->pos());
             end_strip_drag();
-            if (auto *source_window = qobject_cast<Modo::BrowserWindow *>(window()); source_window && dragged_tab)
+            if (auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(window()); source_window && dragged_tab)
             {
                 if (auto current_index = source_window->tab_index(dragged_tab); current_index >= 0)
                     source_window->move_tab_to_window(current_index, *source_window, drop_index);
@@ -1992,28 +2054,30 @@ QLabel#LadybirdTabPreviewURL {{
         return {};
     }
 
-    // A tab dragged in from elsewhere needs a gap of its own. Vertical tabs make room by moving the tabs after the gap
-    // down, while horizontal tabs narrow to fit the gap within the strip's current width.
     bool TabBar::dragging_pinned_tab() const
     {
         return s_active_tab_dragged_tab && s_active_tab_dragged_tab->is_pinned();
     }
 
-    // Where the tab at a position sits once a tab dragged in from another window joins the dragged tab's own group. The
-    // pinned tiles keep their width, and the unpinned tabs narrow to make room, so the strip keeps its width.
+    // Where the tab at a position sits once a tab dragged in from another window joins the dragged tab's own group. That
+    // tab needs a gap of its own. Vertical tabs make room by moving the tabs after the gap down. The horizontal strip
+    // grows to hold it, up to the width available to the tabs. The pinned tiles keep their width, and the unpinned tabs
+    // narrow only once the strip can not grow any further.
     QRect TabBar::incoming_drop_layout_rect(int position) const
     {
         if (count() == 0)
             return {};
 
         auto pinned_count = pinned_tab_count() + (dragging_pinned_tab() ? 1 : 0);
-        if (tab_layout() != TabLayout::Horizontal) {
+        if (tab_layout() != TabLayout::Horizontal)
+        {
             auto region = pinned_region_for(pinned_count);
             if (position < pinned_count)
                 return vertical_tab_rect(position, region);
             int row = 0;
             auto old_position = position - (dragging_pinned_tab() ? 1 : 0);
-            for (int index = pinned_tab_count(); index < min(old_position, count()); ++index) {
+            for (int index = pinned_tab_count(); index < min(old_position, count()); ++index)
+            {
                 if (m_tab_widget->tree_row(index) >= 0)
                     ++row;
             }
@@ -2023,6 +2087,9 @@ QLabel#LadybirdTabPreviewURL {{
         auto unpinned_count = count() + 1 - pinned_count;
         auto first_tab_rect = visual_tab_rect(0);
         auto strip_width = visual_tab_rect(count() - 1).right() + 1 - first_tab_rect.left() - (2 * HORIZONTAL_TAB_END_ROOM);
+        auto available_width = (m_available_width > 0 ? m_available_width : width()) - (2 * HORIZONTAL_TAB_END_ROOM);
+        auto widest_strip_width = (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH) + (unpinned_count * m_locked_tab_width.value_or(HORIZONTAL_TAB_MAX_WIDTH));
+        strip_width = max(strip_width, min(widest_strip_width, available_width));
         auto unpinned_width = unpinned_count > 0 ? max(0.0, static_cast<qreal>(strip_width - (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH)) / unpinned_count) : 0.0;
 
         auto left = first_tab_rect.left() + HORIZONTAL_TAB_END_ROOM + (min(position, pinned_count) * HORIZONTAL_PINNED_TAB_WIDTH) + (max(0, position - pinned_count) * unpinned_width);
@@ -2079,13 +2146,13 @@ QLabel#LadybirdTabPreviewURL {{
             auto first_slot = dragging_pinned ? 0 : pinned_count;
             auto last_slot = dragging_pinned ? pinned_count - 1 : count() - 1;
             return nearest_slot(first_slot, last_slot, center, [this](int slot)
-                                { return visual_tab_rect(slot); });
+                { return visual_tab_rect(slot); });
         }
 
         auto first_slot = dragging_pinned ? 0 : pinned_count;
         auto last_slot = dragging_pinned ? pinned_count : count();
         return nearest_slot(first_slot, last_slot, QPointF(position), [this](int slot)
-                            { return incoming_drop_layout_rect(slot); });
+            { return incoming_drop_layout_rect(slot); });
     }
 
     // Returns the index to insert a tab dropped at the given position at. It counts the dragged tab in its old place, as
@@ -2125,11 +2192,14 @@ QLabel#LadybirdTabPreviewURL {{
     void TabBar::clear_drop_preview()
     {
         m_drop_preview_animation->stop();
+        auto strip_had_grown = current_strip_growth() != 0;
         m_drop_slot = {};
         m_drop_preview_start = {};
         m_drop_preview_target = {};
         m_drop_preview_progress = 1.0;
         updateGeometry();
+        if (strip_had_grown && m_tab_widget && tab_layout() == TabLayout::Horizontal)
+            m_tab_widget->update_tab_layout();
         update_tab_button_geometry();
         update();
     }
@@ -2157,11 +2227,13 @@ QLabel#LadybirdTabPreviewURL {{
         // The tabs between the dragged tab and its drop slot move over by one place to fill the dragged tab's place.
         if (auto dragged_index = dragged_tab_index(); dragged_index.has_value())
         {
-            if (tab_layout() != TabLayout::Horizontal) {
+            if (tab_layout() != TabLayout::Horizontal)
+            {
                 auto order = m_tab_widget->tab_order_after_move(*dragged_index, *slot);
                 auto region = pinned_region();
                 int unpinned_row = 0;
-                for (size_t position = 0; position < order.size(); ++position) {
+                for (size_t position = 0; position < order.size(); ++position)
+                {
                     auto index = m_tab_widget->index_of(order[position]);
                     if (visual_tab_rect(index).isEmpty())
                         continue;
@@ -2182,11 +2254,17 @@ QLabel#LadybirdTabPreviewURL {{
         // A tab dragged in from another window opens a gap at its slot.
         for (int index = 0; index < count(); ++index)
             move_to(index, incoming_drop_layout_rect(index < *slot ? index : index + 1));
-
-        auto region = pinned_region();
-        auto incoming_region = pinned_region_for(region.count + (dragging_pinned_tab() ? 1 : 0));
-        preview.pinned_region_growth = incoming_region.height - region.height;
-        preview.strip_growth = preview.pinned_region_growth + (dragging_pinned_tab() ? 0 : VERTICAL_TAB_HEIGHT);
+        if (tab_layout() != TabLayout::Horizontal)
+        {
+            auto region = pinned_region();
+            auto incoming_region = pinned_region_for(region.count + (dragging_pinned_tab() ? 1 : 0));
+            preview.pinned_region_growth = incoming_region.height - region.height;
+            preview.strip_growth = preview.pinned_region_growth + (dragging_pinned_tab() ? 0 : VERTICAL_TAB_HEIGHT);
+        }
+        else if (count() > 0)
+        {
+            preview.strip_growth = max(0, incoming_drop_layout_rect(count()).right() - visual_tab_rect(count() - 1).right());
+        }
         return preview;
     }
 
@@ -2393,8 +2471,10 @@ QLabel#LadybirdTabPreviewURL {{
 
     int TabBar::horizontal_tabs_end_offset() const
     {
+        // NB: The strip also ends further along while it grows to hold a tab dragged in from another window.
+        auto drop_preview_growth = qRound(current_strip_growth());
         if (count() == 0 || m_layout_animation_progress >= 1.0)
-            return 0;
+            return drop_preview_growth;
         // NB: A tab that opens starts out as nothing, so the tab before it may end further along.
         auto animated_end = closing_tab_rect().isEmpty() ? NumericLimits<int>::min() : closing_tab_rect().right();
         auto settled_end = NumericLimits<int>::min();
@@ -2404,7 +2484,7 @@ QLabel#LadybirdTabPreviewURL {{
             animated_end = max(animated_end, animated_tab_rect(index, target).right());
             settled_end = max(settled_end, target.right());
         }
-        return animated_end - settled_end;
+        return animated_end - settled_end + drop_preview_growth;
     }
 
     QRect TabBar::shifted_tab_rect(int index) const
@@ -2520,7 +2600,7 @@ QLabel#LadybirdTabPreviewURL {{
 
         // Qt installs its own drag event filter in exec(). Install ours afterward so Escape is observed before Qt consumes it.
         QTimer::singleShot(0, &cancellation_filter, [&cancellation_filter]()
-                           { QApplication::instance()->installEventFilter(&cancellation_filter); });
+            { QApplication::instance()->installEventFilter(&cancellation_filter); });
 
 #if defined(AK_OS_MACOS)
         auto action = execute_appkit_tab_drag(*this, *drag);
@@ -2536,13 +2616,13 @@ QLabel#LadybirdTabPreviewURL {{
 
         auto drop_target = s_pending_tab_drop_target;
 
-        if (auto *source_window = qobject_cast<Modo::BrowserWindow *>(window()); source_window && dragged_tab)
+        if (auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(window()); source_window && dragged_tab)
         {
             if (auto current_index = source_window->tab_index(dragged_tab); current_index >= 0)
             {
                 if (action == Qt::MoveAction && drop_target)
                 {
-                    if (auto *target_window = qobject_cast<Modo::BrowserWindow *>(drop_target->window()))
+                    if (auto *target_window = qobject_cast<Ladybird::BrowserWindow *>(drop_target->window()))
                         source_window->move_tab_to_window(current_index, *target_window, s_pending_tab_drop_index);
                 }
                 else if (!drop_target && !was_canceled && m_tab_widget->count() > 1)
@@ -2593,7 +2673,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_strip_drag_card->show();
         m_strip_drag_card->raise();
         m_strip_drag_cancellation_filter = new TabDragCancellationFilter([this]
-                                                                         {
+            {
         end_strip_drag();
         clear_drop_preview(); });
         QApplication::instance()->installEventFilter(m_strip_drag_cancellation_filter);
@@ -2627,8 +2707,8 @@ QLabel#LadybirdTabPreviewURL {{
         // The tab stays in its strip, and only slides along it.
         auto card_rect = tab_drag_card_rect(m_tab_widget->index_of(dragged_tab));
         auto card_position = tab_layout() == TabLayout::Horizontal
-                                 ? QPoint(position.x() - m_position_in_selected_tab_while_dragging.x() + m_tab_drag_card_offset.x(), card_rect.top())
-                                 : QPoint(card_rect.left(), position.y() - m_position_in_selected_tab_while_dragging.y());
+            ? QPoint(position.x() - m_position_in_selected_tab_while_dragging.x() + m_tab_drag_card_offset.x(), card_rect.top())
+            : QPoint(card_rect.left(), position.y() - m_position_in_selected_tab_while_dragging.y());
         m_strip_drag_card->move(mapTo(window(), card_position) - QPoint(TAB_DRAG_IMAGE_MARGIN, TAB_DRAG_IMAGE_MARGIN));
         update_drop_preview(position);
     }
@@ -2660,7 +2740,7 @@ QLabel#LadybirdTabPreviewURL {{
     //     wherever it is dropped.
     void TabBar::drag_tab_in_own_window(Tab &tab)
     {
-        auto *source_window = qobject_cast<Modo::BrowserWindow *>(window());
+        auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(window());
         if (!source_window)
             return;
 
@@ -2669,7 +2749,7 @@ QLabel#LadybirdTabPreviewURL {{
         QPointer<Tab> dragged_tab = &tab;
         auto *dragged_window = source_window;
         if (m_tab_widget->count() > 1)
-            dragged_window = &source_window->detach_tab_to_new_window(source_window->tab_index(&tab), QCursor::pos(), Modo::BrowserWindow::DetachedWindowFollowsPointer::Yes);
+            dragged_window = &source_window->detach_tab_to_new_window(source_window->tab_index(&tab), QCursor::pos(), Ladybird::BrowserWindow::DetachedWindowFollowsPointer::Yes);
 
         auto &tab_widget = dragged_window->tab_widget();
         auto *tab_bar = tab_widget.tab_bar();
@@ -2720,7 +2800,7 @@ QLabel#LadybirdTabPreviewURL {{
         // NB: Moving the window's last tab away closes the window, which may be the one this tab bar is in.
         if (action == Qt::MoveAction && drop_target && dragged_tab && drop_target != &tab_widget)
         {
-            if (auto *target_window = qobject_cast<Modo::BrowserWindow *>(drop_target->window()))
+            if (auto *target_window = qobject_cast<Ladybird::BrowserWindow *>(drop_target->window()))
             {
                 if (auto current_index = dragged_window->tab_index(dragged_tab); current_index >= 0)
                     dragged_window->move_tab_to_window(current_index, *target_window, drop_index);
@@ -2775,6 +2855,41 @@ QLabel#LadybirdTabPreviewURL {{
         update();
     }
 
+    void TabBar::update_microphone_indicators()
+    {
+        HashTable<Tab const *> capturing_tabs;
+        for (int index = 0; index < count(); ++index)
+        {
+            if (auto *tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && tab->is_loaded() && tab->view().tab_indicator_visible(WebView::TabIndicator::UsingMicrophone))
+                capturing_tabs.set(tab);
+        }
+
+        m_microphone_indicators.remove_all_matching([&](Tab const *tab, TabMicrophoneIndicator *indicator)
+            {
+        if (capturing_tabs.contains(tab))
+            return false;
+        indicator->hide();
+        indicator->deleteLater();
+        return true; });
+
+        for (auto const *tab : capturing_tabs)
+        {
+            if (!m_microphone_indicators.contains(tab))
+                m_microphone_indicators.set(tab, new TabMicrophoneIndicator(this));
+        }
+
+        update_tab_button_geometry();
+        update();
+    }
+
+    TabMicrophoneIndicator *TabBar::microphone_indicator(int index) const
+    {
+        auto *tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr;
+        if (!tab)
+            return nullptr;
+        return m_microphone_indicators.get(tab).value_or(nullptr);
+    }
+
     void TabBar::schedule_tab_preview(int index)
     {
         if (!m_tab_preview_timer || !m_tab_preview_popup)
@@ -2827,8 +2942,11 @@ QLabel#LadybirdTabPreviewURL {{
 
         if (m_previewed_tab != tab)
         {
+            stop_following_previewed_tab_frames();
             m_previewed_tab = tab;
             m_tab_preview_paint_connection = connect(&tab->view(), &WebContentView::ready_to_paint, this, &TabBar::show_tab_preview);
+            m_tab_preview_change_connection = connect(&tab->view(), &WebContentView::tab_preview_changed, this, &TabBar::show_tab_preview);
+            tab->view().add_frame_notification_interest();
             // NB: Background tabs may never have painted. Allow rendering while their preview is requested,
             //     without selecting the tab or showing its widget.
             tab->view().set_system_visibility_state(Web::HTML::VisibilityState::Visible);
@@ -2845,9 +2963,17 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_preview_pointer_timer->start();
     }
 
-    void TabBar::hide_tab_preview()
+    void TabBar::stop_following_previewed_tab_frames()
     {
         disconnect(m_tab_preview_paint_connection);
+        disconnect(m_tab_preview_change_connection);
+        if (m_previewed_tab)
+            m_previewed_tab->view().remove_frame_notification_interest();
+    }
+
+    void TabBar::hide_tab_preview()
+    {
+        stop_following_previewed_tab_frames();
         if (m_previewed_tab)
         {
             m_previewed_tab->view().set_system_visibility_state(m_previewed_tab->view().isVisible() ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
@@ -3157,8 +3283,8 @@ QLabel#LadybirdTabPreviewURL {{
 
         // Where the tab sits in the part of the bar that scrolls.
         auto tab_top = index < region.count
-                           ? (index / region.columns) * VERTICAL_TAB_HEIGHT
-                           : region.height + (m_tab_widget->tree_row(index) * VERTICAL_TAB_HEIGHT) - region.fixed_height();
+            ? (index / region.columns) * VERTICAL_TAB_HEIGHT
+            : region.height + (m_tab_widget->tree_row(index) * VERTICAL_TAB_HEIGHT) - region.fixed_height();
         auto tab_bottom = tab_top + VERTICAL_TAB_HEIGHT;
         auto visible_height = height() - (2 * VERTICAL_TAB_BAR_END_ROOM) - region.fixed_height();
 
@@ -3190,16 +3316,27 @@ QLabel#LadybirdTabPreviewURL {{
             button->installEventFilter(this);
             if (auto *tab_bar_button = qobject_cast<TabBarButton *>(button))
                 tab_bar_button->set_placement(placement);
+            else if (auto *microphone = qobject_cast<TabMicrophoneIndicator *>(button))
+                microphone->set_placement(placement);
         };
 
-        // The audio button takes the favicon's place, in the middle of a pinned tile's card.
-        auto center_button_in = [](QWidget *button, QRectF const &card)
+        // The speaker and the microphone take the favicon's place, side by side in the middle of a pinned tile's card.
+        auto center_indicators_in = [](TabMicrophoneIndicator *microphone, QWidget *speaker, QRectF const &card)
         {
-            auto button_size = button->size().isEmpty() ? button->sizeHint() : button->size();
-            auto center = card.center();
-            QRect button_geometry{qRound(center.x() - (button_size.width() / 2.0)), qRound(center.y() - (button_size.height() / 2.0)), button_size.width(), button_size.height()};
-            if (button->geometry() != button_geometry)
-                button->setGeometry(button_geometry);
+            auto size_of = [](QWidget const &widget)
+            { return widget.size().isEmpty() ? widget.sizeHint() : widget.size(); };
+            auto total_width = (microphone ? size_of(*microphone).width() : 0) + (speaker ? size_of(*speaker).width() : 0);
+            auto left = card.center().x() - (total_width / 2.0);
+            for (auto *indicator : {static_cast<QWidget *>(microphone), speaker})
+            {
+                if (!indicator)
+                    continue;
+                auto indicator_size = size_of(*indicator);
+                QRect indicator_geometry{qRound(left), qRound(card.center().y() - (indicator_size.height() / 2.0)), indicator_size.width(), indicator_size.height()};
+                if (indicator->geometry() != indicator_geometry)
+                    indicator->setGeometry(indicator_geometry);
+                left += indicator_size.width();
+            }
         };
 
         // The buttons of a horizontal tab are centered on its card, rather than on the whole tab.
@@ -3229,14 +3366,19 @@ QLabel#LadybirdTabPreviewURL {{
                 auto shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
                 auto *left_button = tabButton(index, QTabBar::LeftSide);
                 prepare_button(left_button, TabBarButton::Placement::Tab);
+                auto *microphone = microphone_indicator(index);
+                prepare_button(microphone, TabBarButton::Placement::Tab);
 
                 if (index < pinned_count)
                 {
-                    if (!left_button)
-                        continue;
-                    center_button_in(left_button, shape_rect);
-                    if (auto visible = !is_dragged && is_in_view(left_button); left_button->isVisible() != visible)
-                        left_button->setVisible(visible);
+                    center_indicators_in(microphone, left_button, shape_rect);
+                    for (auto *indicator : {static_cast<QWidget *>(microphone), left_button})
+                    {
+                        if (!indicator)
+                            continue;
+                        if (auto visible = !is_dragged && is_in_view(indicator); indicator->isVisible() != visible)
+                            indicator->setVisible(visible);
+                    }
                     continue;
                 }
 
@@ -3256,7 +3398,7 @@ QLabel#LadybirdTabPreviewURL {{
                     //     of many in a full strip, has none, unless it is selected (see
                     //     horizontal_tab_close_button_replaces_favicon()).
                     auto has_room = horizontal_tab_has_room_for_favicon_before(close_button_position.x(), content_rect.left());
-                    auto replaces_favicon = horizontal_tab_close_button_replaces_favicon(content_rect, *close_button, is_selected, left_button);
+                    auto replaces_favicon = horizontal_tab_close_button_replaces_favicon(content_rect, *close_button, is_selected, left_button || microphone);
                     if (replaces_favicon)
                         close_button_position.setX(qRound(content_rect.center().x() - (close_button->width() / 2.0)));
                     if (close_button->pos() != close_button_position)
@@ -3274,14 +3416,28 @@ QLabel#LadybirdTabPreviewURL {{
                         trailing_edge = close_button_position.x() - 2;
                 }
 
-                // The speaker of a tab playing audio sits left of the close button's slot.
+                // The speaker of a tab playing audio sits left of the close button's slot, and the microphone of a tab using
+                // it sits left of the speaker, or in the speaker's slot without it. A tab too narrow for both shows only the
+                // microphone, in the speaker's slot, so that it never hides which tabs use the microphone.
+                auto speaker_slot_left = trailing_edge - TAB_AUDIO_BUTTON_SIZE;
+                auto has_room_for_microphone_before_speaker = !microphone || speaker_slot_left - microphone->width() >= content_rect.left();
+                auto shows_speaker = left_button && has_room_for_microphone_before_speaker;
                 if (left_button)
                 {
                     QPoint position{trailing_edge - left_button->width(), button_y_in(left_button, shape_rect)};
                     if (left_button->pos() != position)
                         left_button->move(position);
-                    if (auto visible = !is_dragged && !is_growing && is_in_view(left_button); left_button->isVisible() != visible)
+                    if (auto visible = shows_speaker && !is_dragged && !is_growing && is_in_view(left_button); left_button->isVisible() != visible)
                         left_button->setVisible(visible);
+                }
+                if (microphone)
+                {
+                    auto x = shows_speaker ? left_button->x() - microphone->width() : speaker_slot_left + ((TAB_AUDIO_BUTTON_SIZE - microphone->width()) / 2);
+                    QPoint position{x, button_y_in(microphone, shape_rect)};
+                    if (microphone->pos() != position)
+                        microphone->move(position);
+                    if (auto visible = !is_dragged && !is_growing && is_in_view(microphone); microphone->isVisible() != visible)
+                        microphone->setVisible(visible);
                 }
             }
             return;
@@ -3290,12 +3446,13 @@ QLabel#LadybirdTabPreviewURL {{
         // Keep this out of paintEvent(): setVisible(), setGeometry(), and raise()
         // dirty child widgets, and doing that while painting can schedule another
         // tab bar repaint before the current one has finished flushing.
-        auto place_expanded_button = [&](int index, QTabBar::ButtonPosition position, QRect shape_rect)
+        auto place_expanded_button = [&](int index, QWidget *button, QRect shape_rect)
         {
-            auto *button = tabButton(index, position);
             if (!button)
                 return;
             prepare_button(button, TabBarButton::Placement::SidebarRow);
+            if (auto *tab_bar_button = qobject_cast<TabBarButton *>(button))
+                tab_bar_button->set_row_emphasized(index == m_hovered_tab_index || index == currentIndex());
 
             auto button_size = button->size();
             if (button_size.isEmpty())
@@ -3304,15 +3461,17 @@ QLabel#LadybirdTabPreviewURL {{
                 return;
 
             // The close button's circle shares its center with the round end of the card it sits in. The speaker sits
-            // before the close button while it shows, and in its place otherwise.
+            // before the close button while it shows, and in its place otherwise. The microphone sits before the speaker
+            // while it shows, and in the speaker's place otherwise.
             // NB: A QRect's right() is its last column, one short of its right edge.
+            auto *close_button = tabButton(index, QTabBar::RightSide);
+            auto *speaker = tabButton(index, QTabBar::LeftSide);
             auto end_radius = shape_rect.height() / 2;
             auto x = shape_rect.right() + 1 - end_radius - (button_size.width() / 2);
-            if (position == QTabBar::LeftSide)
-            {
-                if (auto *close_button = tabButton(index, QTabBar::RightSide); close_button && close_button->isVisible())
-                    x = close_button->x() - SIDEBAR_ROW_BUTTON_GAP - button_size.width();
-            }
+            if (button != close_button && close_button && close_button->isVisible())
+                x = close_button->x() - SIDEBAR_ROW_BUTTON_GAP - ((SIDEBAR_ROW_AUDIO_BUTTON_SIZE + button_size.width()) / 2);
+            if (button == microphone_indicator(index) && speaker && speaker->isVisible())
+                x = speaker->x() - button_size.width();
 
             // The expanded layout is also used at narrow widths during hover expansion. Keep buttons from covering the
             // favicon while the sidebar grows.
@@ -3332,7 +3491,7 @@ QLabel#LadybirdTabPreviewURL {{
 
             // The close button appears only on the hovered row, and stays hidden while the sidebar toggles.
             auto is_toggling = m_tab_widget && m_tab_widget->vertical_tabs_are_toggling();
-            auto should_be_visible = index != dragged_index && has_room_for_icon && (position != QTabBar::RightSide || (index == m_hovered_tab_index && !is_toggling));
+            auto should_be_visible = index != dragged_index && has_room_for_icon && (button != close_button || (index == m_hovered_tab_index && !is_toggling));
             if (button->isVisible() != should_be_visible)
             {
                 button->setVisible(should_be_visible);
@@ -3343,9 +3502,8 @@ QLabel#LadybirdTabPreviewURL {{
                 button->raise();
         };
 
-        auto place_collapsed_button = [&](int index, QTabBar::ButtonPosition position, QRect shape_rect)
+        auto place_collapsed_button = [&](int index, QWidget *button, QRect shape_rect)
         {
-            auto *button = tabButton(index, position);
             if (!button)
                 return;
             prepare_button(button, TabBarButton::Placement::RailBadge);
@@ -3356,12 +3514,16 @@ QLabel#LadybirdTabPreviewURL {{
             if (button_size.isEmpty())
                 return;
 
-            // The close button sits on the favicon's top left corner, and the speaker on its bottom right corner.
+            // The close button sits on the favicon's top left corner, the speaker on its bottom right corner, and the
+            // microphone on its bottom left corner.
             auto icon_center = QRectF(shape_rect).center();
             QPoint icon_top_left{qRound(icon_center.x()) - (TAB_ICON_SIZE / 2), qRound(icon_center.y()) - (TAB_ICON_SIZE / 2)};
-            auto badge_center = position == QTabBar::RightSide
-                                    ? icon_top_left - RAIL_BADGE_CORNER_OUTSET
-                                    : icon_top_left + QPoint(TAB_ICON_SIZE, TAB_ICON_SIZE) + RAIL_BADGE_CORNER_OUTSET;
+            auto is_close_button = button == tabButton(index, QTabBar::RightSide);
+            auto badge_center = icon_top_left + QPoint(TAB_ICON_SIZE, TAB_ICON_SIZE) + RAIL_BADGE_CORNER_OUTSET;
+            if (is_close_button)
+                badge_center = icon_top_left - RAIL_BADGE_CORNER_OUTSET;
+            else if (button == microphone_indicator(index))
+                badge_center = icon_top_left + QPoint(-RAIL_BADGE_CORNER_OUTSET.x(), TAB_ICON_SIZE + RAIL_BADGE_CORNER_OUTSET.y());
             auto button_position = badge_center - QPoint(button_size.width() / 2, button_size.height() / 2);
 
             // NB: As above, move the button before showing it.
@@ -3373,7 +3535,8 @@ QLabel#LadybirdTabPreviewURL {{
                 did_update_button = true;
             }
 
-            auto should_be_visible = index != dragged_index && (position == QTabBar::LeftSide || (index == m_hovered_tab_index && !m_tab_widget->can_expand_vertical_tabs_on_hover()));
+            auto should_be_visible = index != dragged_index
+                && (!is_close_button || (index == m_hovered_tab_index && !m_tab_widget->can_expand_vertical_tabs_on_hover()));
             if (button->isVisible() != should_be_visible)
             {
                 button->setVisible(should_be_visible);
@@ -3388,20 +3551,26 @@ QLabel#LadybirdTabPreviewURL {{
         for (int index = 0; index < count(); ++index)
         {
             auto tab_rect = shifted_tab_rect(index);
-            if (!tab_rect.isValid()) {
-                for (auto position : {QTabBar::LeftSide, QTabBar::RightSide}) {
-                    if (auto *button = tabButton(index, position))
-                        button->hide();
+            if (!tab_rect.isValid())
+            {
+                for (auto *indicator : {tabButton(index, QTabBar::LeftSide), tabButton(index, QTabBar::RightSide), static_cast<QWidget *>(microphone_indicator(index))})
+                {
+                    if (indicator)
+                        indicator->hide();
                 }
                 continue;
             }
 
+            auto *close_button = tabButton(index, QTabBar::RightSide);
+            auto *speaker = tabButton(index, QTabBar::LeftSide);
+            auto *microphone = microphone_indicator(index);
+
             // An unpinned tab scrolled under the pinned tabs keeps its buttons out of sight.
             if (region.count > 0 && !region.scrolls && index >= region.count && tab_rect.top() < region.height)
             {
-                for (auto position : {QTabBar::LeftSide, QTabBar::RightSide})
+                for (auto *button : {close_button, speaker, static_cast<QWidget *>(microphone)})
                 {
-                    if (auto *button = tabButton(index, position); button && button->isVisible())
+                    if (button && button->isVisible())
                         button->setVisible(false);
                 }
                 continue;
@@ -3410,24 +3579,27 @@ QLabel#LadybirdTabPreviewURL {{
             if (tab_layout() == TabLayout::VerticalCollapsed)
             {
                 auto shape_rect = collapsed_vertical_tab_shape_rect(tab_rect);
-                place_collapsed_button(index, QTabBar::LeftSide, shape_rect);
-                place_collapsed_button(index, QTabBar::RightSide, shape_rect);
+                place_collapsed_button(index, speaker, shape_rect);
+                place_collapsed_button(index, close_button, shape_rect);
+                place_collapsed_button(index, microphone, shape_rect);
             }
             else if (index < region.count && pinned_tabs_are_tiles())
             {
-                if (auto *button = tabButton(index, QTabBar::LeftSide))
+                prepare_button(speaker, TabBarButton::Placement::Tab);
+                prepare_button(microphone, TabBarButton::Placement::Tab);
+                center_indicators_in(microphone, speaker, tab_rect);
+                for (auto *indicator : {static_cast<QWidget *>(microphone), speaker})
                 {
-                    prepare_button(button, TabBarButton::Placement::Tab);
-                    center_button_in(button, tab_rect);
-                    if (button->isVisible() != (index != dragged_index))
-                        button->setVisible(index != dragged_index);
+                    if (indicator && indicator->isVisible() != (index != dragged_index))
+                        indicator->setVisible(index != dragged_index);
                 }
             }
             else
             {
                 auto shape_rect = tab_card_shape_rect(tab_rect);
-                place_expanded_button(index, QTabBar::RightSide, shape_rect);
-                place_expanded_button(index, QTabBar::LeftSide, shape_rect);
+                place_expanded_button(index, close_button, shape_rect);
+                place_expanded_button(index, speaker, shape_rect);
+                place_expanded_button(index, microphone, shape_rect);
             }
         }
     }
@@ -3487,6 +3659,8 @@ QLabel#LadybirdTabPreviewURL {{
         m_page_column_layout->setContentsMargins(0, 0, 0, 0);
         m_bookmarks_bar = new BookmarksBarContainer(*m_toolbar, *m_stacked_widget, m_page_column);
         m_bookmarks_bar->bar().installEventFilter(this);
+        if (Application::browser_options().disable_sandbox == WebView::DisableSandbox::Yes)
+            m_sandbox_off_bar = new SandboxOffBar(m_page_column);
 
         m_new_tab_button = new NewTabButton(*m_tab_bar, this);
         m_new_tab_button->setObjectName("LadybirdNewTabButton");
@@ -3506,42 +3680,39 @@ QLabel#LadybirdTabPreviewURL {{
         m_all_tabs_button->setToolTip(qformatted("All Tabs  {}", Application::the().search_tabs_action()->shortcut().toString(QKeySequence::NativeText)));
         m_all_tabs_button->installEventFilter(this);
         QObject::connect(m_all_tabs_button, &QToolButton::clicked, this, [this]
-                         { show_all_tabs(); });
+            { show_all_tabs(); });
 
         m_all_tabs_hover_timer = new QTimer(this);
         m_all_tabs_hover_timer->setSingleShot(true);
         m_all_tabs_hover_timer->setInterval(200);
         connect(m_all_tabs_hover_timer, &QTimer::timeout, this, [this]
-                {
-            if (!m_all_tabs_button->isVisible() || !m_all_tabs_button->rect().contains(m_all_tabs_button->mapFromGlobal(QCursor::pos())))
-                return;
-            if (QApplication::activePopupWidget() || (m_all_tabs_popover && m_all_tabs_popover->isVisible()))
-                return;
-            show_all_tabs();
-        });
+            {
+        if (!m_all_tabs_button->isVisible() || !m_all_tabs_button->rect().contains(m_all_tabs_button->mapFromGlobal(QCursor::pos())))
+            return;
+        if (QApplication::activePopupWidget() || (m_all_tabs_popover && m_all_tabs_popover->isVisible()))
+            return;
+        show_all_tabs(); });
 
         m_all_tabs_dismiss_timer = new QTimer(this);
         m_all_tabs_dismiss_timer->setSingleShot(true);
         m_all_tabs_dismiss_timer->setInterval(200);
         connect(m_all_tabs_dismiss_timer, &QTimer::timeout, this, [this]
-                {
-            if (m_all_tabs_popover && m_all_tabs_popover->isVisible() && !pointer_is_over_all_tabs())
-                m_all_tabs_popover->close();
-        });
+            {
+        if (m_all_tabs_popover && m_all_tabs_popover->isVisible() && !pointer_is_over_all_tabs())
+            m_all_tabs_popover->close(); });
 
         // Native popovers can grab the pointer, so watch its position rather
         // than relying on leave events from the button or the popup's children.
         m_all_tabs_pointer_timer = new QTimer(this);
         m_all_tabs_pointer_timer->setInterval(50);
         connect(m_all_tabs_pointer_timer, &QTimer::timeout, this, [this]
-                {
-            auto position = QCursor::pos();
-            if (pointer_is_over_all_tabs())
-                m_all_tabs_dismiss_timer->stop();
-            else if (position != m_all_tabs_last_pointer_position && !m_all_tabs_dismiss_timer->isActive())
-                m_all_tabs_dismiss_timer->start();
-            m_all_tabs_last_pointer_position = position;
-        });
+            {
+        auto position = QCursor::pos();
+        if (pointer_is_over_all_tabs())
+            m_all_tabs_dismiss_timer->stop();
+        else if (position != m_all_tabs_last_pointer_position && !m_all_tabs_dismiss_timer->isActive())
+            m_all_tabs_dismiss_timer->start();
+        m_all_tabs_last_pointer_position = position; });
 
         // The search button stays above New Tab in both sidebar widths.
         m_session_tabs_header = new QWidget(this);
@@ -3606,10 +3777,11 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tab_bar_column->setProperty(VERTICAL_TABS_RESIZE_HANDLE_HOVERED_PROPERTY, false);
         m_vertical_tab_bar_column->setProperty(VERTICAL_TABS_RESIZE_HANDLE_ACTIVE_PROPERTY, false);
         m_vertical_tab_bar_column->installEventFilter(this);
+        m_bookmarks_bar->set_sidebar(*m_vertical_tab_bar_column);
 
         m_vertical_tabs_toggle_button = new ChromeHeaderButton(m_vertical_tab_bar_column);
         m_vertical_tabs_toggle_button->setObjectName("LadybirdVerticalTabsToggleButton");
-        m_vertical_tabs_toggle_button->setDefaultAction(create_application_action(*this, Application::the().toggle_vertical_tabs_expanded_action()));
+        m_vertical_tabs_toggle_button->setDefaultAction(create_application_action(*this, ApplicationActions::the().toggle_vertical_tabs_expanded_action()));
         m_vertical_tabs_toggle_button->setAutoRaise(true);
         m_vertical_tabs_toggle_button->setFocusPolicy(Qt::NoFocus);
         m_vertical_tabs_toggle_button->setIconSize({16, 16});
@@ -3639,7 +3811,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tabs_hover_expand_timer->setSingleShot(true);
         m_vertical_tabs_hover_expand_timer->setTimerType(Qt::PreciseTimer);
         connect(m_vertical_tabs_hover_expand_timer, &QTimer::timeout, this, [this]()
-                {
+            {
         if (cursor_is_over_vertical_tabs())
             set_vertical_tabs_hover_expanded(true); });
 
@@ -3648,7 +3820,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tabs_hover_expand_animation->setStartValue(0.0);
         m_vertical_tabs_hover_expand_animation->setEndValue(1.0);
         connect(m_vertical_tabs_hover_expand_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                {
+            {
         m_vertical_tabs_hover_expand_progress = value.toReal();
         update_tab_layout();
         update_vertical_tabs_content_overlay(); });
@@ -3656,7 +3828,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tabs_hover_collapse_timer = new QTimer(this);
         m_vertical_tabs_hover_collapse_timer->setInterval(VERTICAL_TABS_HOVER_COLLAPSE_POLL_INTERVAL_MS);
         connect(m_vertical_tabs_hover_collapse_timer, &QTimer::timeout, this, [this]()
-                { update_vertical_tabs_hover_expanded(); });
+            { update_vertical_tabs_hover_expanded(); });
 
         m_main_layout = new QVBoxLayout(this);
         m_main_layout->setSpacing(0);
@@ -3665,7 +3837,7 @@ QLabel#LadybirdTabPreviewURL {{
         update_chrome_style();
 
         connect(m_tab_bar, &QTabBar::currentChanged, this, [this](int index)
-                {
+            {
         // The tab being left keeps its omnibox's editing session for when it is shown again.
         if (auto* previous_tab = qobject_cast<Tab*>(m_stacked_widget->currentWidget()); previous_tab && m_stacked_widget->indexOf(previous_tab) != index)
             previous_tab->park_location_editing();
@@ -3692,7 +3864,7 @@ QLabel#LadybirdTabPreviewURL {{
         connect(m_tab_bar, &QTabBar::tabCloseRequested, this, &TabWidget::tab_close_requested);
 
         connect(m_tab_bar, &QTabBar::tabMoved, this, [this](int from, int to)
-                {
+            {
         auto signals_were_blocked = m_stacked_widget->blockSignals(true);
         ScopeGuard guard { [&]() { m_stacked_widget->blockSignals(signals_were_blocked); } };
 
@@ -3709,11 +3881,11 @@ QLabel#LadybirdTabPreviewURL {{
         if constexpr (!use_native_macos_window_controls())
         {
             connect(m_minimize_window_button, &QToolButton::clicked, this, [this]
-                    { window()->showMinimized(); });
+                { window()->showMinimized(); });
             connect(m_maximize_window_button, &QToolButton::clicked, this, [this]
-                    { toggle_window_maximized(); });
+                { toggle_window_maximized(); });
             connect(m_close_window_button, &QToolButton::clicked, this, [this]
-                    { window()->close(); });
+                { window()->close(); });
         }
     }
 
@@ -3738,16 +3910,20 @@ QLabel#LadybirdTabPreviewURL {{
         if (m_updating_tab_tree)
             return;
         m_updating_tab_tree = true;
-        if (reorder) {
+        if (reorder)
+        {
             std::vector<Tab *> tabs;
             for (int index = 0; index < count(); ++index)
                 tabs.push_back(tab(index));
             auto order = m_tab_tree.preorder(tabs);
             // Pins retain their dedicated region, even when they own unpinned children.
             int destination = 0;
-            for (bool pinned : {true, false}) {
-                for (auto *entry : order) {
-                    if (entry->is_pinned() == pinned) {
+            for (bool pinned : {true, false})
+            {
+                for (auto *entry : order)
+                {
+                    if (entry->is_pinned() == pinned)
+                    {
                         auto source = index_of(entry);
                         if (source != destination)
                             m_tab_bar->moveTab(source, destination);
@@ -3758,9 +3934,11 @@ QLabel#LadybirdTabPreviewURL {{
         }
         m_visible_unpinned_tabs.clear();
         m_tree_rows.clear();
-        for (int index = 0; index < count(); ++index) {
+        for (int index = 0; index < count(); ++index)
+        {
             auto *entry = tab(index);
-            if (!entry->is_pinned() && m_tab_tree.visible(entry)) {
+            if (!entry->is_pinned() && m_tab_tree.visible(entry))
+            {
                 m_tree_rows.insert(entry, m_visible_unpinned_tabs.size());
                 m_visible_unpinned_tabs.append(entry);
             }
@@ -3799,7 +3977,8 @@ QLabel#LadybirdTabPreviewURL {{
 
     bool TabWidget::pinned_tabs_have_children() const
     {
-        for (int index = 0; index < count() && tab(index)->is_pinned(); ++index) {
+        for (int index = 0; index < count() && tab(index)->is_pinned(); ++index)
+        {
             if (m_tab_tree.has_children(tab(index)))
                 return true;
         }
@@ -3819,8 +3998,10 @@ QLabel#LadybirdTabPreviewURL {{
             tree.set_parent(moved, nullptr);
         auto order = tree.preorder(tabs);
         Vector<Tab *> result;
-        for (bool pinned : {true, false}) {
-            for (auto *entry : order) {
+        for (bool pinned : {true, false})
+        {
+            for (auto *entry : order)
+            {
                 if (entry->is_pinned() == pinned)
                     result.append(entry);
             }
@@ -3845,7 +4026,7 @@ QLabel#LadybirdTabPreviewURL {{
         if (current.isVisible())
         {
             Core::deferred_invoke([page = QPointer<Tab>(&page)]
-                                  {
+                {
             if (page)
                 page->did_get_real_size(); });
         }
@@ -4029,7 +4210,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_vertical_tabs_toggle_animation->setStartValue(0.0);
             m_vertical_tabs_toggle_animation->setEndValue(1.0);
             connect(m_vertical_tabs_toggle_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                    {
+                {
             m_vertical_tabs_toggle_progress = value.toReal();
             m_vertical_tab_bar_column->update();
             update_tab_layout();
@@ -4039,7 +4220,7 @@ QLabel#LadybirdTabPreviewURL {{
             slide_page_with_toggling_sidebar();
             update_vertical_tabs_content_overlay(); });
             connect(m_vertical_tabs_toggle_animation, &QVariantAnimation::finished, this, [this]
-                    {
+                {
             m_vertical_tabs_toggling = false;
             if (m_vertical_tabs_collapse_pending) {
                 m_vertical_tabs_collapse_pending = false;
@@ -4224,8 +4405,7 @@ QLabel#LadybirdTabPreviewURL {{
             case QEvent::DragLeave:
                 m_tab_bar->hide_drop_preview();
                 return true;
-            case QEvent::Drop:
-            {
+            case QEvent::Drop: {
                 auto *drop_event = static_cast<QDropEvent *>(event);
                 accept_tab_drop(drop_event, m_tab_bar->drop_index_at(m_tab_bar->mapFrom(tab_strip, drop_event->position().toPoint())));
                 return true;
@@ -4473,8 +4653,8 @@ QLabel#LadybirdTabPreviewURL {{
         auto *drag_area = tab_drag_area_widget();
         auto position_in_drag_area = drag_area->mapFrom(window(), widget.mapTo(window(), position));
         auto drop_area = m_tab_bar->tab_layout() == TabLayout::Horizontal
-                             ? drag_area->rect().adjusted(0, -TAB_DETACH_DISTANCE, 0, TAB_DETACH_DISTANCE)
-                             : drag_area->rect().adjusted(-TAB_DETACH_DISTANCE, 0, TAB_DETACH_DISTANCE, 0);
+            ? drag_area->rect().adjusted(0, -TAB_DETACH_DISTANCE, 0, TAB_DETACH_DISTANCE)
+            : drag_area->rect().adjusted(-TAB_DETACH_DISTANCE, 0, TAB_DETACH_DISTANCE, 0);
         return drop_area.contains(position_in_drag_area);
     }
 
@@ -4778,12 +4958,15 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_popover->on_visibility_change = [this](bool visible)
             {
                 m_all_tabs_dismiss_timer->stop();
-                if (visible) {
+                if (visible)
+                {
                     // Opening with the keyboard leaves the popup open until
                     // the pointer actually moves, even if it starts outside.
                     m_all_tabs_last_pointer_position = QCursor::pos();
                     m_all_tabs_pointer_timer->start();
-                } else {
+                }
+                else
+                {
                     m_all_tabs_pointer_timer->stop();
                 }
             };
@@ -4795,7 +4978,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_popover->on_recently_closed_activated = [this](size_t index)
             {
                 if (index < m_recently_closed_unit_ids.size())
-                    Application::the().reopen_recently_closed_tab(as_if<Modo::BrowserWindow>(window()), m_recently_closed_unit_ids[index]);
+                    Application::the().reopen_recently_closed_tab(as_if<Ladybird::BrowserWindow>(window()), m_recently_closed_unit_ids[index]);
             };
         }
 
@@ -4829,7 +5012,7 @@ QLabel#LadybirdTabPreviewURL {{
             return;
         m_all_tabs_entries_update_is_pending = true;
         Core::deferred_invoke([self = QPointer(this)]
-                              {
+            {
         if (!self)
             return;
         self->m_all_tabs_entries_update_is_pending = false;
@@ -4857,13 +5040,13 @@ QLabel#LadybirdTabPreviewURL {{
 
         Vector<AllTabsPopover::Entry> closed_entries;
         m_recently_closed_unit_ids.clear();
-        if (auto *browser_window = as_if<Modo::BrowserWindow>(window()))
+        if (auto *browser_window = as_if<Ladybird::BrowserWindow>(window()))
         {
             auto &session = browser_window->session();
             auto now = UnixDateTime::now();
-            for (auto const &unit : session.session_store->recently_closed_units(RECENTLY_CLOSED_LIMIT))
+            for (auto const &unit : session.recently_closed_units(RECENTLY_CLOSED_LIMIT))
             {
-                auto entry = session.history_store->entry_for_url(unit.active_url);
+                auto entry = browser_window->history_entry_for_url(unit.active_url);
                 auto title = entry.has_value() && entry->title.has_value() && !entry->title->is_empty() ? qstring_from_ak_string(*entry->title) : qstring_from_ak_string(unit.active_url.serialize());
                 if (unit.was_window)
                     title = unit.tab_count == 1 ? QStringLiteral("Window with 1 tab") : qformatted("Window with {} tabs", unit.tab_count);
@@ -5027,9 +5210,12 @@ QLabel#LadybirdTabPreviewURL {{
     // The bookmarks bar heads the page, unless it only shows over the page while the pointer is near the toolbar.
     void TabWidget::add_page_to_page_column()
     {
+        if (m_sandbox_off_bar)
+            m_page_column_layout->addWidget(m_sandbox_off_bar);
         if (!m_bookmarks_bar->shows_over_page())
             m_page_column_layout->addWidget(m_bookmarks_bar);
         m_page_column_layout->addWidget(m_stacked_widget, 1);
+        m_page_column_layout->addWidget(&m_toolbar->performance_monitor_row());
     }
 
     void TabWidget::update_bookmarks_bar_visibility()
@@ -5359,8 +5545,8 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tabs_hover_expand_animation->stop();
 
         auto duration = m_vertical_tabs_hover_expanded && !SystemAppearance::prefers_reduced_motion()
-                            ? Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)
-                            : 0;
+            ? Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)
+            : 0;
         m_vertical_tabs_hover_expand_progress = m_vertical_tabs_hover_expanded && duration == 0 ? 1.0 : 0.0;
 
         if (m_vertical_tabs_hover_expanded)
@@ -5398,7 +5584,7 @@ QLabel#LadybirdTabPreviewURL {{
     void TabWidget::defer_update_vertical_tabs_hover_expanded()
     {
         QTimer::singleShot(0, this, [this]()
-                           { update_vertical_tabs_hover_expanded(); });
+            { update_vertical_tabs_hover_expanded(); });
     }
 
     void TabWidget::update_vertical_tabs_hover_expanded()
@@ -5457,7 +5643,8 @@ QLabel#LadybirdTabPreviewURL {{
     }
 
     TabBarButton::TabBarButton(QIcon const &icon, Role role, QWidget *parent)
-        : QPushButton(icon, {}, parent), m_role(role)
+        : QPushButton(icon, {}, parent)
+        , m_role(role)
     {
         setObjectName("LadybirdTabButton");
         update_size();
@@ -5530,11 +5717,11 @@ QLabel#LadybirdTabPreviewURL {{
             m_reveal_animation->setDuration(Motion::FAST);
             m_reveal_animation->setEasingCurve(Motion::move_easing());
             QObject::connect(m_reveal_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const &value)
-                             {
+                {
             m_opacity = value.toReal();
             update(); });
             QObject::connect(m_reveal_animation, &QVariantAnimation::finished, this, [this]
-                             {
+                {
             if (!m_revealed)
                 hide();
             m_opacity = 1; });
@@ -5548,6 +5735,14 @@ QLabel#LadybirdTabPreviewURL {{
         if (revealed)
             show();
         m_reveal_animation->start();
+    }
+
+    void TabBarButton::set_row_emphasized(bool emphasized)
+    {
+        if (m_row_emphasized == emphasized)
+            return;
+        m_row_emphasized = emphasized;
+        update();
     }
 
     bool TabBarButton::event(QEvent *event)
@@ -5568,8 +5763,28 @@ QLabel#LadybirdTabPreviewURL {{
         // The speaker in the sidebar and both badges in the collapsed sidebar take the icon color, rather than the tabs'
         // quieter one.
         auto takes_icon_color = m_placement == Placement::RailBadge || (m_placement == Placement::SidebarRow && m_role == Role::Audio);
+        auto icon_mode = isEnabled() ? QIcon::Normal : QIcon::Disabled;
         if (takes_icon_color && isEnabled() && ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Active)
-            option.icon = QIcon(icon().pixmap(iconSize(), devicePixelRatioF(), QIcon::Active));
+            icon_mode = QIcon::Active;
+
+        // NB: The style would draw the icon into a whole number of logical pixels. Where that isn't a whole number of device
+        //     pixels, 14 px at 1.25x for one, the picture is resampled to fit and comes out blurry, so it is drawn here.
+        auto icon_pixmap = icon().pixmap(iconSize(), devicePixelRatioF(), icon_mode);
+        option.icon = {};
+
+        // A full sidebar would draw a dark stripe of close buttons down its side, so they are lighter but on the hovered and
+        // the selected rows, and on the button under the pointer.
+        auto is_hovered = isDown() || (underMouse() && rect().contains(mapFromGlobal(QCursor::pos())));
+        if (m_placement == Placement::SidebarRow && m_role == Role::Close && !m_row_emphasized && !is_hovered && isEnabled() && !Theme::has_increased_contrast())
+        {
+            auto dark = Theme::is_dark(*this);
+            if (m_quiet_close_icon.isNull() || m_quiet_close_icon_is_dark != dark)
+            {
+                m_quiet_close_icon = create_chrome_icon(ChromeIcon::TabClose, QColor::fromRgb(dark ? SIDEBAR_ROW_QUIET_CLOSE_ICON_DARK : SIDEBAR_ROW_QUIET_CLOSE_ICON_LIGHT));
+                m_quiet_close_icon_is_dark = dark;
+            }
+            icon_pixmap = m_quiet_close_icon.pixmap(iconSize(), devicePixelRatioF());
+        }
 
         QStylePainter painter(this);
         painter.setOpacity(m_opacity);
@@ -5580,7 +5795,7 @@ QLabel#LadybirdTabPreviewURL {{
         }
         else if (m_role == Role::Close)
         {
-            if (isDown() || (underMouse() && rect().contains(mapFromGlobal(QCursor::pos()))))
+            if (is_hovered)
             {
                 // A tab's close button is a small rounded square that lights up over the tab's own fill.
                 painter.setRenderHint(QPainter::Antialiasing, true);
@@ -5596,6 +5811,62 @@ QLabel#LadybirdTabPreviewURL {{
         }
 
         painter.drawControl(QStyle::CE_PushButton, option);
+        painter.drawPixmap(QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, iconSize(), rect()).topLeft(), icon_pixmap);
+    }
+
+    TabMicrophoneIndicator::TabMicrophoneIndicator(QWidget *parent)
+        : QLabel(parent)
+    {
+        setObjectName("LadybirdTabMicrophone");
+        setToolTip("Using your microphone");
+        setAccessibleName("Using your microphone");
+        setFocusPolicy(Qt::NoFocus);
+        set_placement(m_placement);
+        hide();
+    }
+
+    // The microphone has no button around it, so it is only as wide as its glyph beside the speaker, except as a badge.
+    void TabMicrophoneIndicator::set_placement(TabBarButton::Placement placement)
+    {
+        m_placement = placement;
+        switch (placement)
+        {
+        case TabBarButton::Placement::Tab:
+            setFixedSize(TAB_BUTTON_ICON_SIZE, TAB_AUDIO_BUTTON_SIZE);
+            break;
+        case TabBarButton::Placement::SidebarRow:
+            setFixedSize(SIDEBAR_ROW_AUDIO_ICON_SIZE, SIDEBAR_ROW_AUDIO_BUTTON_SIZE);
+            break;
+        case TabBarButton::Placement::RailBadge:
+            setFixedSize(RAIL_BADGE_SIZE, RAIL_BADGE_SIZE);
+            break;
+        }
+        update();
+    }
+
+    // The microphone is drawn like the speaker in each place, in the same color and at the same size.
+    void TabMicrophoneIndicator::paintEvent(QPaintEvent *)
+    {
+        QPainter painter(this);
+
+        auto glyph_size = TAB_BUTTON_ICON_SIZE;
+        switch (m_placement)
+        {
+        case TabBarButton::Placement::Tab:
+            break;
+        case TabBarButton::Placement::SidebarRow:
+            glyph_size = SIDEBAR_ROW_AUDIO_ICON_SIZE;
+            break;
+        case TabBarButton::Placement::RailBadge:
+            ChromeStyle::paint_tab_badge_frame(painter, *this);
+            glyph_size = RAIL_BADGE_AUDIO_ICON_SIZE;
+            break;
+        }
+
+        auto const &chrome = Theme::chrome(*this);
+        auto takes_icon_color = m_placement != TabBarButton::Placement::Tab && ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Active;
+        QRect glyph_rect{(width() - glyph_size) / 2, (height() - glyph_size) / 2, glyph_size, glyph_size};
+        create_chrome_icon(ChromeIcon::Microphone, takes_icon_color ? chrome.icon : chrome.muted).paint(&painter, glyph_rect);
     }
 
 }

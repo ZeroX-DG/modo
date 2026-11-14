@@ -1,30 +1,22 @@
 diff --git a/ladybird/UI/Qt/CMakeLists.txt b/ladybird/UI/Qt/CMakeLists.txt
-index 54333b423a5..9c96c34df25 100644
+index 9d7b343615f..9f000bff687 100644
 --- a/ladybird/UI/Qt/CMakeLists.txt
 +++ b/ladybird/UI/Qt/CMakeLists.txt
-@@ -19,7 +19,7 @@ add_library(ladybird_impl STATIC
-     BookmarkDialog.cpp
-     BookmarkPopover.cpp
-     BookmarksBar.cpp
+@@ -26,7 +26,7 @@ add_library(ladybird_impl STATIC
+     BookmarksPage.cpp
+     DownloadPresentation.cpp
+     DownloadsPage.cpp
 -    BrowserWindow.cpp
 +    "${LADYBIRD_SOURCE_DIR}/../src/UI/BrowserWindow.cpp"
      ChromeStyle.cpp
-     CrashReportNotifier.cpp
+     ContextMenus.cpp
      CrashReportReviewWidget.cpp
-@@ -31,7 +31,6 @@ add_library(ladybird_impl STATIC
-     Icon.cpp
-     InputMethodUtils.cpp
-     JavaScriptDialog.cpp
--    LadybirdButton.cpp
-     LocationEdit.cpp
-     Menu.cpp
-     NativeTextEditingLineEdit.cpp
-@@ -51,7 +50,7 @@ add_library(ladybird_impl STATIC
-     StringUtils.cpp
+@@ -67,7 +67,7 @@ add_library(ladybird_impl STATIC
+     SuggestionProvider.cpp
      SystemAppearance.cpp
      Tab.cpp
 -    TabBar.cpp
 +    "${LADYBIRD_SOURCE_DIR}/../src/UI/TabBar.cpp"
      Theme.cpp
+     VersionPage.cpp
      WebCompatReportReview.cpp
-     WebContentView.cpp

@@ -1,16 +1,12 @@
 diff --git a/ladybird/UI/Qt/ChromeLayout.h b/ladybird/UI/Qt/ChromeLayout.h
-index 19424750caa..c9e11ce6dd2 100644
+index de222bc37ca..9b4932a6b4f 100644
 --- a/ladybird/UI/Qt/ChromeLayout.h
 +++ b/ladybird/UI/Qt/ChromeLayout.h
-@@ -16,9 +16,9 @@ static constexpr int NATIVE_MACOS_WINDOW_CONTROLS_INSET = 12;
- // The three traffic lights, with the room after the last one.
- static constexpr int NATIVE_MACOS_WINDOW_CONTROLS_WIDTH = 56;
- static constexpr int NATIVE_MACOS_WINDOW_CONTROLS_GAP = 14;
--// The Ladybird button keeps 24 px clear to the traffic lights before it.
-+// The tab header button keeps 27 px clear of the traffic lights.
+@@ -19,6 +19,7 @@ static constexpr int NATIVE_MACOS_WINDOW_CONTROLS_GAP = 14;
+ // The Ladybird button keeps 24 px clear to the traffic lights before it.
  // NB: The traffic lights reach 3 px past the room kept for them.
--static constexpr int LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP = 27;
-+static constexpr int WINDOW_CONTROL_TO_HEADER_BUTTON_GAP = 27;
- // Empty parts of a widget with this property move the window, and a double click on them maximizes it.
- static constexpr auto WINDOW_DRAG_REGION_PROPERTY = "LadybirdWindowDragRegion";
- 
+ static constexpr int LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP = 27;
++static constexpr int WINDOW_CONTROL_TO_HEADER_BUTTON_GAP = LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP;
+ // The Ladybird button leaves this much room on either side of its tile for the tile's focus ring. Where the button is
+ // placed, the room on its leading side comes off the gap before it, so the tile stays put.
+ static constexpr int LADYBIRD_BUTTON_FOCUS_RING_ROOM = 3;

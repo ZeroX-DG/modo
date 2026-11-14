@@ -23,6 +23,7 @@
 #include <UI/TabTree.h>
 
 #include <QHash>
+#include <QLabel>
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
@@ -53,16 +54,15 @@ class QWheelEvent;
 
 namespace Ladybird
 {
+
     class AllTabsPopover;
-}
+    class LadybirdButton;
+    class SandboxOffBar;
 
-namespace Modo
-{
-
-    using namespace Ladybird;
-
+    class TabMicrophoneIndicator;
     class TabPreviewPopup;
     class TabWidget;
+    class WindowControlsReveal;
 
     static constexpr int TAB_ICON_SIZE = 16;
 
@@ -109,6 +109,7 @@ namespace Modo
         int pinned_tab_count() const;
 
         void update_loading_ring_animation();
+        void update_microphone_indicators();
         // How far the end of the horizontal tabs is from where it settles, while tabs open and close.
         int horizontal_tabs_end_offset() const;
         // A horizontal tab that closes shrinks away as the others close the gap.
@@ -125,6 +126,8 @@ namespace Modo
 
         virtual void resizeEvent(QResizeEvent *) override;
         virtual void tabLayoutChange() override;
+        virtual void tabInserted(int index) override;
+        virtual void tabRemoved(int index) override;
 
         virtual bool event(QEvent *) override;
         virtual void paintEvent(QPaintEvent *) override;
@@ -192,6 +195,7 @@ namespace Modo
         void schedule_tab_preview(int index);
         void show_tab_preview();
         void hide_tab_preview();
+        void stop_following_previewed_tab_frames();
         QPoint tab_preview_position_for(int index, QSize const &popup_size) const;
 
         // Where the pinned tabs sit in vertical tabs: a grid of tiles when expanded, one icon column when collapsed, and a
@@ -232,9 +236,10 @@ namespace Modo
         void set_hovered_tab_index(int);
         qreal loading_ring_opacity(int index) const;
         void update_tab_button_geometry();
+        TabMicrophoneIndicator *microphone_indicator(int index) const;
 
         QPointer<TabWidget> m_tab_widget;
-        TabLayout m_tab_layout { TabLayout::VerticalExpanded };
+        TabLayout m_tab_layout{TabLayout::VerticalExpanded};
 
         bool m_pinned_tabs_in_rows{false};
         WebView::VerticalTabsPosition m_vertical_tabs_position{WebView::VerticalTabsPosition::Left};
@@ -278,6 +283,9 @@ namespace Modo
         int m_settled_tab_count{0};
 
         QVariantAnimation *m_loading_ring_animation{nullptr};
+        // NB: QTabBar has room for only two widgets on each tab, the speaker and the close button, so the tab bar keeps the
+        //     microphone indicators itself.
+        HashMap<Tab const *, TabMicrophoneIndicator *> m_microphone_indicators;
         QIcon m_fallback_tab_icon;
         QHash<QString, QStaticText> m_tab_title_texts;
         // The tabs whose titles were too long to show in full when last painted.
@@ -299,6 +307,7 @@ namespace Modo
         int m_tab_preview_index{-1};
         QPointer<Tab> m_previewed_tab;
         QMetaObject::Connection m_tab_preview_paint_connection;
+        QMetaObject::Connection m_tab_preview_change_connection;
     };
 
     class TabWidget final : public QWidget
@@ -390,10 +399,10 @@ namespace Modo
 
     private:
         void refresh_tab_tree(bool reorder = false);
-        TabTree<Tab *> m_tab_tree;
+        Modo::TabTree<Tab *> m_tab_tree;
         Vector<Tab *> m_visible_unpinned_tabs;
         QHash<Tab *, int> m_tree_rows;
-        bool m_updating_tab_tree { false };
+        bool m_updating_tab_tree{false};
         QWidget *tab_drag_area_widget() const;
         bool vertical_tabs_effectively_expanded() const;
         bool cursor_is_over_vertical_tabs() const;
@@ -457,7 +466,7 @@ namespace Modo
         QPoint m_all_tabs_last_pointer_position;
         AllTabsPopover *m_all_tabs_popover{nullptr};
         bool m_all_tabs_entries_update_is_pending{false};
-        Vector<WebView::SessionWindowId> m_recently_closed_unit_ids;
+        Vector<SessionWindowId> m_recently_closed_unit_ids;
         // The session heading and all-tabs button above New Tab.
         QWidget *m_session_tabs_header{nullptr};
         QLabel *m_session_tabs_label{nullptr};
@@ -468,6 +477,7 @@ namespace Modo
         QWidget *m_window_controls{nullptr};
         WindowToolbar *m_toolbar{nullptr};
         BookmarksBarContainer *m_bookmarks_bar{nullptr};
+        SandboxOffBar *m_sandbox_off_bar{nullptr};
         QWidget *m_page_column{nullptr};
         QWidget *m_toolbar_placeholder{nullptr};
         bool m_toolbar_follows_page_column{false};
@@ -517,16 +527,14 @@ namespace Modo
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        enum class Role : u8
-        {
+        enum class Role : u8 {
             Close,
             Audio,
         };
 
         // Where the button sits: on a tab of the strip or a pinned tile, on a row of the expanded sidebar, or as a badge on
         // a favicon in the collapsed sidebar.
-        enum class Placement : u8
-        {
+        enum class Placement : u8 {
             Tab,
             SidebarRow,
             RailBadge,
@@ -536,6 +544,8 @@ namespace Modo
         void set_placement(Placement);
         // Shows the button by fading it in, or fades it out and hides it.
         void set_revealed(bool);
+        // A sidebar row's close button is quieter, but on the hovered and the selected rows.
+        void set_row_emphasized(bool);
 
     protected:
         virtual bool event(QEvent *event) override;
@@ -547,8 +557,29 @@ namespace Modo
         Role m_role{Role::Close};
         Placement m_placement{Placement::Tab};
         bool m_revealed{false};
+        bool m_row_emphasized{false};
+        QIcon m_quiet_close_icon;
+        bool m_quiet_close_icon_is_dark{false};
         qreal m_opacity{1};
         QVariantAnimation *m_reveal_animation{nullptr};
+    };
+
+    // Shows that a tab's page is using the microphone. It is not a control, so a press on it goes to the tab beneath.
+    // NB: It is a label so that assistive technology reads it as text.
+    class TabMicrophoneIndicator final : public QLabel
+    {
+        Q_OBJECT
+
+    public:
+        AK_ALLOC_WITH_KMALLOC;
+
+        explicit TabMicrophoneIndicator(QWidget *parent);
+        void set_placement(TabBarButton::Placement);
+
+    private:
+        virtual void paintEvent(QPaintEvent *) override;
+
+        TabBarButton::Placement m_placement{TabBarButton::Placement::Tab};
     };
 
 }

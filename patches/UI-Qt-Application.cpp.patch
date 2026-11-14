@@ -1,369 +1,65 @@
 diff --git a/ladybird/UI/Qt/Application.cpp b/ladybird/UI/Qt/Application.cpp
-index 446e9e72120..ab7904bd47a 100644
+index 339f16bc0b1..2e431d75846 100644
 --- a/ladybird/UI/Qt/Application.cpp
 +++ b/ladybird/UI/Qt/Application.cpp
-@@ -217,7 +217,7 @@ static constexpr int new_window_cascade_offset = 32;
- static bool has_visible_browser_window()
- {
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (as_if<BrowserWindow>(widget) && widget->isVisible())
-+        if (as_if<Modo::BrowserWindow>(widget) && widget->isVisible())
-             return true;
-     }
-     return false;
-@@ -502,7 +502,7 @@ private:
- 
-         bool added_window_separator = false;
-         for (auto* widget : QApplication::topLevelWidgets()) {
--            auto* window = as_if<BrowserWindow>(widget);
-+            auto* window = as_if<Modo::BrowserWindow>(widget);
-             if (!window)
-                 continue;
- 
-@@ -517,7 +517,7 @@ private:
-             action->setCheckable(true);
-             action->setChecked(window == Application::the().active_window_if_any());
- 
--            QPointer<BrowserWindow> window_pointer = window;
-+            QPointer<Modo::BrowserWindow> window_pointer = window;
-             QObject::connect(action, &QAction::triggered, m_dock_menu, [window = window_pointer] {
-                 if (!window)
-                     return;
-@@ -585,9 +585,9 @@ Application::~Application()
-     //     their widgets.
-     if (!m_application)
-         return;
--    Vector<QPointer<BrowserWindow>> windows;
-+    Vector<QPointer<Modo::BrowserWindow>> windows;
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget))
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget))
-             windows.append(window);
-     }
-     for (auto& window : windows)
-@@ -767,9 +767,9 @@ Optional<String> Application::system_font_family() const
- }
- #endif
- 
--BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Tab* parent_tab, Optional<WebView::CanonicalTraversable&> traversable, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation)
-+Modo::BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, Modo::BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Tab* parent_tab, Optional<WebView::CanonicalTraversable&> traversable, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation)
- {
--    auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, parent_tab, traversable);
-+    auto* window = new Modo::BrowserWindow(initial_urls, is_popup_window, is_private, parent_tab, traversable);
- 
-     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == WebView::Application::settings().new_tab_page_url();
-     if (should_focus_location_editor) {
-@@ -798,7 +798,7 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
-     return *window;
- }
- 
--void Application::present_window(BrowserWindow& window, WindowConfiguration const& configuration, ShowWindow show_window)
-+void Application::present_window(Modo::BrowserWindow& window, WindowConfiguration const& configuration, ShowWindow show_window)
- {
-     set_active_window(window);
-     QObject::connect(&window, &QObject::destroyed, m_application.ptr(), [this, window = &window] {
-@@ -850,11 +850,11 @@ static WindowConfiguration window_configuration_for(WebView::SessionWindowGeomet
-     };
- }
- 
--BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration)
-+Modo::BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration)
- {
-     auto plan = WebView::Application::default_session().session_store->take_launch_plan();
- 
--    BrowserWindow* frontmost_window = nullptr;
-+    Modo::BrowserWindow* frontmost_window = nullptr;
-     for (size_t i = 0; i < plan.size(); ++i) {
-         auto const& restored = plan[i];
-         // The plan lists the frontmost window last, and opening the windows in that order leaves it on top.
-@@ -862,7 +862,7 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const&
-             ? window_configuration_for(*restored.geometry)
-             : (i == plan.size() - 1 ? frontmost_window_configuration : configuration_for_new_window());
- 
--        auto* window = new BrowserWindow({}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, nullptr, {}, restored.window_id);
-+        auto* window = new Modo::BrowserWindow({}, Modo::BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, nullptr, {}, restored.window_id);
-         window->restore_tabs(restored.tabs, restored.active_tab_index);
-         present_window(*window, configuration, ShowWindow::Yes);
-         frontmost_window = window;
-@@ -870,7 +870,7 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const&
-     return frontmost_window;
- }
- 
--void Application::offer_to_restore_unexpectedly_closed_tabs(BrowserWindow& window)
-+void Application::offer_to_restore_unexpectedly_closed_tabs(Modo::BrowserWindow& window)
- {
-     auto& session_store = *WebView::Application::default_session().session_store;
-     if (session_store.consecutive_unclean_exits() == 0)
-@@ -887,7 +887,7 @@ void Application::offer_to_restore_unexpectedly_closed_tabs(BrowserWindow& windo
-     if (unit_ids.is_empty() || !window.current_tab())
-         return;
- 
--    window.current_tab()->show_restore_session_card(tab_count, [window = QPointer<BrowserWindow>(&window), unit_ids = AK::move(unit_ids)] {
-+    window.current_tab()->show_restore_session_card(tab_count, [window = QPointer<Modo::BrowserWindow>(&window), unit_ids = AK::move(unit_ids)] {
-         // A window that still shows only the new tab page it opened with is taken over by the tabs restored first.
-         QPointer<Tab> new_tab_page;
-         if (window && window->tab_count() == 1) {
-@@ -907,11 +907,11 @@ void Application::offer_to_restore_unexpectedly_closed_tabs(BrowserWindow& windo
-     });
- }
- 
--void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> const& urls)
-+void Application::open_startup_tabs(Modo::BrowserWindow& window, Vector<URL::URL> const& urls)
- {
-     auto const& new_tab_page_url = WebView::Application::settings().new_tab_page_url();
-     for (size_t i = 0; i < urls.size(); ++i) {
--        auto& tab = window.new_tab_from_url(urls[i], i == 0 ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
-+        auto& tab = window.new_tab_from_url(urls[i], i == 0 ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, Modo::BrowserWindow::TabLocation::end());
-         if (urls.size() == 1 && urls[i] == new_tab_page_url) {
-             tab.set_url_is_hidden(true);
-             QTimer::singleShot(0, &window, [tab = QPointer<Tab>(&tab)] {
-@@ -922,13 +922,13 @@ void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> cons
-     }
- }
- 
--BrowserWindow* Application::non_private_window_if_any() const
-+Modo::BrowserWindow* Application::non_private_window_if_any() const
- {
-     if (m_active_window && m_active_window->is_private() == WebView::IsPrivate::No)
-         return m_active_window;
- 
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget); window && window->is_private() == WebView::IsPrivate::No)
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget); window && window->is_private() == WebView::IsPrivate::No)
-             return window;
-     }
- 
-@@ -973,7 +973,7 @@ void Application::open_new_tab()
- void Application::open_new_window(WebView::IsPrivate is_private)
- {
-     // FIXME: Create a new tab page specific to private windows.
--    new_window({ WebView::Application::settings().new_tab_page_url() }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
-+    new_window({ WebView::Application::settings().new_tab_page_url() }, configuration_for_new_window(), Modo::BrowserWindow::IsPopupWindow::No, is_private);
- }
- 
- void Application::restart_private_browsing_session()
-@@ -991,7 +991,7 @@ void Application::ask_next_window_to_close_for_private_session_restart()
-         return;
- 
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        auto* window = as_if<BrowserWindow>(widget);
-+        auto* window = as_if<Modo::BrowserWindow>(widget);
-         if (!window || window->is_private() == WebView::IsPrivate::No || window->is_window_close_approved())
-             continue;
- 
-@@ -1019,9 +1019,9 @@ void Application::finish_private_session_restart()
-     if (!m_private_session_restart_in_progress)
-         return;
- 
--    Vector<QPointer<BrowserWindow>> windows;
-+    Vector<QPointer<Modo::BrowserWindow>> windows;
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        auto* window = as_if<BrowserWindow>(widget);
-+        auto* window = as_if<Modo::BrowserWindow>(widget);
-         if (!window || window->is_private() == WebView::IsPrivate::No)
-             continue;
- 
-@@ -1050,7 +1050,7 @@ void Application::cancel_private_session_restart()
-         return;
- 
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget); window && window->is_private() == WebView::IsPrivate::Yes)
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget); window && window->is_private() == WebView::IsPrivate::Yes)
-             window->cancel_window_close_preflight();
-     }
- 
-@@ -1068,7 +1068,7 @@ void Application::focus_location_editor()
-         tab->focus_location_editor();
- }
- 
--void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optional<WebView::SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
-+void Application::reopen_recently_closed_tab(Modo::BrowserWindow* target_window, Optional<WebView::SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
- {
-     auto is_private = target_window ? target_window->is_private() : WebView::IsPrivate::No;
-     auto& session = target_window ? target_window->session() : WebView::Application::default_session();
-@@ -1086,7 +1086,7 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
-     bool restoring_to_source_window = false;
-     if (!unit.was_window && unit.source_window_id.has_value()) {
-         for (auto* widget : QApplication::topLevelWidgets()) {
--            auto* candidate = as_if<BrowserWindow>(widget);
-+            auto* candidate = as_if<Modo::BrowserWindow>(widget);
-             if (!candidate || candidate->is_private() != is_private || candidate->session_window_id() != unit.source_window_id)
-                 continue;
-             window = candidate;
-@@ -1096,7 +1096,7 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
-     }
-     if ((unit.was_window && reopen_closed_window == ReopenClosedWindow::InNewWindow) || !window) {
-         auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
--        window = &new_window({}, configuration, BrowserWindow::IsPopupWindow::No, is_private);
-+        window = &new_window({}, configuration, Modo::BrowserWindow::IsPopupWindow::No, is_private);
-     }
- 
-     Optional<int> next_insertion_index;
-@@ -1106,7 +1106,7 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
-     QPointer<Tab> tab_to_activate;
-     i64 restored_tab_index = 0;
-     for (auto& closed_tab : unit.tabs) {
--        auto location = next_insertion_index.has_value() ? BrowserWindow::TabLocation::at_index(*next_insertion_index) : BrowserWindow::TabLocation::end();
-+        auto location = next_insertion_index.has_value() ? Modo::BrowserWindow::TabLocation::at_index(*next_insertion_index) : Modo::BrowserWindow::TabLocation::end();
-         auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location);
-         if (next_insertion_index.has_value())
-             ++*next_insertion_index;
-@@ -1148,7 +1148,7 @@ void Application::review_crash_report(ByteString const& report_name)
- 
-     // The tab is blank, so no web content runs behind the review, and it closes once the review is left.
-     auto* current_tab = m_active_window->current_tab();
--    auto& tab = m_active_window->new_tab_from_url(URL::about_blank(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
-+    auto& tab = m_active_window->new_tab_from_url(URL::about_blank(), Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::after_current_tab());
-     tab.view().review_hidden_crash_report(report_name);
-     tab.enter_report_review(current_tab);
- }
-@@ -1165,13 +1165,13 @@ void Application::open_file()
-     m_active_window->open_file();
- }
- 
--static Vector<BrowserWindow*> visible_browser_windows_active_first(BrowserWindow* active_window)
-+static Vector<Modo::BrowserWindow*> visible_browser_windows_active_first(Modo::BrowserWindow* active_window)
- {
--    Vector<BrowserWindow*> windows;
-+    Vector<Modo::BrowserWindow*> windows;
-     if (active_window && active_window->isVisible())
-         windows.append(active_window);
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget); window && window != active_window && window->isVisible())
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget); window && window != active_window && window->isVisible())
-             windows.append(window);
-     }
-     return windows;
-@@ -1268,7 +1268,7 @@ void Application::cancel_quit()
- 
-     // The windows whose pages already agreed go back to needing their own close check.
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget))
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget))
-             window->cancel_window_close_preflight();
-     }
- 
-@@ -1311,10 +1311,10 @@ OwnPtr<WebView::PictureInPictureWindow> Application::create_picture_in_picture_w
- }
- 
- // The window that shows this view in one of its tabs, if any.
--static BrowserWindow* window_for_view(WebView::ViewImplementation const& view)
-+static Modo::BrowserWindow* window_for_view(WebView::ViewImplementation const& view)
- {
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget); window && window->tab_for_view(view))
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget); window && window->tab_for_view(view))
-             return window;
-     }
+@@ -2163,10 +2163,19 @@ BrowserWindow* Application::window_for_new_tab(Optional<u64> source_view_id, Web
      return nullptr;
-@@ -1342,7 +1342,7 @@ void Application::focus_page_from_notification(WebView::WebContentPage& page)
+ }
  
- void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Web::PageId, WebView::CanonicalTraversable* traversable, WebView::IsPrivate is_private)
++// Keep background-page opens attached to their actual source tab.
++static Tab* source_tab_for_new_tab(BrowserWindow& window, Optional<u64> source_view_id)
++{
++    if (!source_view_id.has_value())
++        return window.current_tab();
++    auto* view = RemoteView::find(*source_view_id);
++    return view ? window.tab_for_view(*view) : nullptr;
++}
++
+ void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab)
  {
--    BrowserWindow* window = nullptr;
-+    Modo::BrowserWindow* window = nullptr;
-     if (traversable) {
-         if (auto view = traversable->view(); view.has_value())
-             window = window_for_view(*view);
-@@ -1355,17 +1355,17 @@ void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Web
-         window = m_active_window;
-     if (!window) {
-         for (auto* widget : QApplication::topLevelWidgets()) {
--            if (auto* candidate = qobject_cast<BrowserWindow*>(widget); candidate && candidate->is_private() == is_private) {
-+            if (auto* candidate = qobject_cast<Modo::BrowserWindow*>(widget); candidate && candidate->is_private() == is_private) {
-                 window = candidate;
-                 break;
-             }
-         }
-     }
-     if (!window) {
--        new_window({ url }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
-+        new_window({ url }, configuration_for_new_window(), Modo::BrowserWindow::IsPopupWindow::No, is_private);
-         return;
-     }
--    window->new_tab_from_url(url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
-+    window->new_tab_from_url(url, Web::HTML::ActivateTab::Yes, Modo::BrowserWindow::TabLocation::end());
-     window->bring_to_front();
+     if (auto* window = window_for_new_tab(source_view_id, is_private))
+-        window->create_new_tab(activate_tab, view_id);
++        window->create_new_tab(activate_tab, view_id, source_tab_for_new_tab(*window, source_view_id));
+     else
+         new_window({}, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, view_id);
  }
- 
-@@ -1438,7 +1438,7 @@ Optional<WebView::ViewImplementation&> Application::open_blank_new_tab(Web::HTML
-         return {};
-     }
- 
--    auto& tab = active_window().create_new_tab(activate_tab, BrowserWindow::TabLocation::end());
-+    auto& tab = active_window().create_new_tab(activate_tab, Modo::BrowserWindow::TabLocation::end());
-     return tab.view();
- }
- 
-@@ -1449,7 +1449,7 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
+@@ -2179,7 +2188,9 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
          return;
      }
  
--    active_window().new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_current_tab());
-+    active_window().new_tab_from_url(url, activate_tab, Modo::BrowserWindow::TabLocation::after_current_tab());
+-    window->new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_current_tab());
++    auto* source_tab = source_tab_for_new_tab(*window, source_view_id);
++    auto location = source_tab ? BrowserWindow::TabLocation::after_tab(*source_tab) : BrowserWindow::TabLocation::end();
++    window->new_tab_from_url(url, activate_tab, location);
  }
  
  void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
-@@ -1470,35 +1470,34 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
+@@ -2198,13 +2209,12 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
+     }
+ 
      auto& window = active_window();
 -    auto* previous_tab = window.current_tab();
 +    auto* source_tab = window.current_tab();
      for (auto const& url : urls) {
 -        auto location = previous_tab
 -            ? BrowserWindow::TabLocation::after_tab(*previous_tab)
--            : BrowserWindow::TabLocation::end();
++        auto location = source_tab
++            ? BrowserWindow::TabLocation::after_tab(*source_tab)
+             : BrowserWindow::TabLocation::end();
 -        auto& tab = window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
 -        previous_tab = &tab;
-+        auto location = source_tab
-+            ? Modo::BrowserWindow::TabLocation::after_tab(*source_tab)
-+            : Modo::BrowserWindow::TabLocation::end();
 +        window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
      }
  }
  
- void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate is_private)
- {
--    new_window({ url }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
-+    new_window({ url }, configuration_for_new_window(), Modo::BrowserWindow::IsPopupWindow::No, is_private);
- }
- 
- void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab) const
- {
-     if (!m_active_window) {
-         auto url = navigation.url;
--        const_cast<Application&>(*this).new_window({ move(url) }, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, nullptr, {}, ShowWindow::Yes, move(navigation));
-+        const_cast<Application&>(*this).new_window({ move(url) }, {}, Modo::BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, nullptr, {}, ShowWindow::Yes, move(navigation));
+@@ -2222,7 +2232,9 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
          return;
      }
  
--    auto& tab = active_window().create_new_tab(activate_tab, BrowserWindow::TabLocation::after_current_tab());
-+    auto& tab = active_window().create_new_tab(activate_tab, Modo::BrowserWindow::TabLocation::after_current_tab());
+-    auto& tab = window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_current_tab());
++    auto* source_tab = source_tab_for_new_tab(*window, source_view_id);
++    auto location = source_tab ? BrowserWindow::TabLocation::after_tab(*source_tab) : BrowserWindow::TabLocation::end();
++    auto& tab = window->create_new_tab(activate_tab, location);
      tab.view().load(move(navigation));
  }
  
- void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private)
- {
-     auto url = navigation.url;
--    new_window({ move(url) }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, nullptr, {}, ShowWindow::Yes, move(navigation));
-+    new_window({ move(url) }, configuration_for_new_window(), Modo::BrowserWindow::IsPopupWindow::No, is_private, nullptr, {}, ShowWindow::Yes, move(navigation));
- }
- 
- NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path(ByteString const& file) const
-@@ -1717,7 +1716,7 @@ bool Application::supports_system_menu_bar() const
- void Application::update_tabs_display() const
- {
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget))
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget))
-             window->update_tabs_display();
-     }
- }
-@@ -1728,7 +1727,7 @@ void Application::rebuild_bookmarks_menu() const
-         static_cast<LadybirdQApplication*>(m_application.ptr())->rebuild_bookmarks_menu();
- 
-     for (auto* widget : QApplication::topLevelWidgets()) {
--        if (auto* window = as_if<BrowserWindow>(widget))
-+        if (auto* window = as_if<Modo::BrowserWindow>(widget))
-             window->rebuild_bookmarks_menu();
-     }
- }

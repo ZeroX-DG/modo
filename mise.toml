@@ -1,3 +1,14 @@
 [tasks.dev]
 description = "Run the dev set up and spawn modo browser in dev mode"
 run = "./scripts/run-dev.sh"
+
+[tasks.sync-ladybird]
+description = "Update Ladybird from upstream and regenerate Modo patches"
+usage = 'flag "--build" help="Build Ladybird after syncing"'
+run = '''
+if [ "${usage_build:-false}" = "true" ]; then
+    ./scripts/sync-ladybird.sh --build
+else
+    ./scripts/sync-ladybird.sh
+fi
+'''

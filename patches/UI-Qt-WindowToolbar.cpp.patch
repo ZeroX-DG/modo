@@ -1,65 +1,29 @@
 diff --git a/ladybird/UI/Qt/WindowToolbar.cpp b/ladybird/UI/Qt/WindowToolbar.cpp
-index f271b8a11f0..dae4f4121bd 100644
+index cda78b671e0..aad1b5a00bc 100644
 --- a/ladybird/UI/Qt/WindowToolbar.cpp
 +++ b/ladybird/UI/Qt/WindowToolbar.cpp
-@@ -12,11 +12,10 @@
- #include <LibWebView/DownloadPresentation.h>
- #include <LibWebView/TabPerformanceMonitor.h>
- #include <UI/Qt/Application.h>
--#include <UI/Qt/BrowserWindow.h>
-+#include <UI/BrowserWindow.h>
- #include <UI/Qt/ChromeLayout.h>
- #include <UI/Qt/ChromeStyle.h>
- #include <UI/Qt/Icon.h>
--#include <UI/Qt/LadybirdButton.h>
- #include <UI/Qt/Menu.h>
- #include <UI/Qt/Motion.h>
- #include <UI/Qt/PerformanceMonitorWidget.h>
-@@ -1054,10 +1053,10 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
-     m_sidebar_slot = new QWidget(m_toolbar);
-     m_sidebar_slot->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
-     auto* sidebar_slot_layout = new QHBoxLayout(m_sidebar_slot);
--    // The Ladybird button keeps as clear of the traffic lights as on the tab strip.
-+    // The header button keeps as clear of the traffic lights as on the tab strip.
-     auto sidebar_slot_leading_margin = 0;
-     if constexpr (use_native_macos_window_controls())
--        sidebar_slot_leading_margin = NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP - (TOOLBAR_HORIZONTAL_MARGIN + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + NATIVE_MACOS_WINDOW_CONTROLS_GAP + TOOLBAR_SPACING);
-+        sidebar_slot_leading_margin = NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + WINDOW_CONTROL_TO_HEADER_BUTTON_GAP - (TOOLBAR_HORIZONTAL_MARGIN + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + NATIVE_MACOS_WINDOW_CONTROLS_GAP + TOOLBAR_SPACING);
-     sidebar_slot_layout->setContentsMargins(sidebar_slot_leading_margin, 0, 0, 0);
-     sidebar_slot_layout->setSpacing(TOOLBAR_SPACING);
-     // NB: The separator sits where the open sidebar's edge does, so the toolbar's contents keep their place as it toggles.
-@@ -1095,9 +1094,9 @@ int WindowToolbar::toolbar_height(bool)
-     return browser_chrome_layout_policy().toolbar_height;
- }
+@@ -1812,22 +1812,13 @@ void WindowToolbar::set_window_controls_visible(bool visible)
  
--BrowserWindow& WindowToolbar::browser_window() const
-+Modo::BrowserWindow& WindowToolbar::browser_window() const
- {
--    return as<BrowserWindow>(*window());
-+    return as<Modo::BrowserWindow>(*window());
- }
- 
- void WindowToolbar::bind(Tab* tab)
-@@ -1214,18 +1213,19 @@ void WindowToolbar::set_window_controls_visible(bool visible)
-     m_toolbar->layout()->invalidate();
- }
- 
--// How far the navigation buttons sit past the toolbar's leading margin beside the collapsed sidebar, where the Ladybird
--// button and the sidebar's toggle come before them.
+ // How far the navigation buttons sit past the toolbar's leading margin beside the collapsed sidebar, where the Ladybird
+ // button and the sidebar's toggle come before them.
 -int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size) const
-+// How far the navigation buttons sit past the toolbar's leading margin beside
-+// the collapsed sidebar, where the sidebar toggle comes before them.
 +int WindowToolbar::lead_beside_collapsed_sidebar(QSize sidebar_toggle_size) const
  {
      auto toolbar_spacing = m_toolbar->layout()->spacing();
-     auto lead = 0;
-     if constexpr (use_native_macos_window_controls())
-         lead += m_window_controls->width() + toolbar_spacing;
- 
+-    auto lead = 0;
+-    if (window_controls_on_left() && !m_window_controls->isHidden()) {
+-        lead += m_window_controls->width() + toolbar_spacing;
+-        if constexpr (!use_native_macos_window_controls())
+-            lead += m_window_controls_separator->width() + toolbar_spacing;
+-    }
+-
 -    auto slot_width = m_sidebar_slot->layout()->sizeHint().width();
+-    auto slot_spacing = m_sidebar_slot->layout()->spacing();
 -    if (ladybird_buttons.parentWidget() != m_sidebar_slot)
--        slot_width += ladybird_buttons.sizeHint().width() + sidebar_toggle_size.width() + (2 * m_sidebar_slot->layout()->spacing());
-+    // The real toggle can be hidden or reparented while its picture moves.
+-        slot_width += ladybird_buttons.sizeHint().width() + slot_spacing;
+-    if (!sidebar_toggle_size.isEmpty() && ladybird_buttons.parentWidget() != m_sidebar_slot)
+-        slot_width += sidebar_toggle_size.width() + slot_spacing;
++    auto lead = use_native_macos_window_controls() ? m_window_controls->width() + toolbar_spacing : 0;
 +    auto* slot_layout = m_sidebar_slot->layout();
 +    auto margins = slot_layout->contentsMargins();
 +    auto slot_width = margins.left() + margins.right() + sidebar_toggle_size.width() + slot_layout->spacing() + (2 * SIDEBAR_SLOT_SEPARATOR_MARGIN);

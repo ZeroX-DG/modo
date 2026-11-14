@@ -1,8 +1,8 @@
 diff --git a/ladybird/Meta/ladybird.py b/ladybird/Meta/ladybird.py
-index bf582b68686..5a7a39963a1 100755
+index d121adf9116..1fcbbef9601 100755
 --- a/ladybird/Meta/ladybird.py
 +++ b/ladybird/Meta/ladybird.py
-@@ -152,10 +152,10 @@ def main():
+@@ -162,10 +162,10 @@ def main():
          sys.exit(1)
  
      if "target" in args:
@@ -16,7 +16,7 @@ index bf582b68686..5a7a39963a1 100755
  
      if args.command == "build":
          build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
-@@ -422,15 +422,17 @@ def run_main(host_system: HostSystem, build_dir: Path, target: str, args: list[s
+@@ -461,14 +461,16 @@ def run_main(host_system: HostSystem, build_dir: Path, target: str, args: list[s
  
      if host_system == HostSystem.macOS and target in (
          "ImageDecoder",
@@ -25,7 +25,6 @@ index bf582b68686..5a7a39963a1 100755
          "RequestServer",
          "WebContent",
          "WebDriver",
-         "WebWorker",
      ):
 -        run_args.append(str(build_dir.joinpath("bin", "Ladybird.app", "Contents", "MacOS", target)))
 +        executable = "Modo" if target == "ladybird" else target
@@ -37,7 +36,7 @@ index bf582b68686..5a7a39963a1 100755
  
      run_args.extend(args)
  
-@@ -451,12 +453,14 @@ def debug_main(host_system: HostSystem, build_dir: Path, target: str, debugger:
+@@ -489,12 +491,14 @@ def debug_main(host_system: HostSystem, build_dir: Path, target: str, debugger:
      for cmd in debugger_commands:
          gdb_args.extend(["-ex" if debugger == "gdb" else "-o", cmd])
  
@@ -56,7 +55,7 @@ index bf582b68686..5a7a39963a1 100755
  
      run_command(gdb_args, exit_on_failure=True)
  
-@@ -468,10 +472,11 @@ def profile_main(host_system: HostSystem, build_dir: Path, target: str, args: li
+@@ -506,10 +510,11 @@ def profile_main(host_system: HostSystem, build_dir: Path, target: str, args: li
  
      valgrind_args = ["valgrind", "--tool=callgrind", "--instr-atstart=yes"]
  
