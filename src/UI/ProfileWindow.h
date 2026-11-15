@@ -1,0 +1,48 @@
+#pragma once
+
+#include <QMainWindow>
+#include <QPointer>
+#include <QVector>
+
+class QCloseEvent;
+class QStackedWidget;
+
+namespace Ladybird {
+
+class BrowserWindow;
+class ProfileContext;
+
+// One native window, with a persistent browser workspace for every profile opened in it.
+class ProfileWindow final : public QMainWindow {
+public:
+    explicit ProfileWindow(bool is_private = false);
+    ~ProfileWindow() override;
+
+    QWidget* workspace_parent() const;
+    void add_workspace(BrowserWindow&);
+    void activate_workspace(BrowserWindow&);
+    BrowserWindow* active_workspace() const;
+    BrowserWindow* workspace_for(ProfileContext&) const;
+    int workspace_count() const;
+    bool is_closing() const { return m_closing; }
+
+protected:
+    bool event(QEvent*) override;
+    void closeEvent(QCloseEvent*) override;
+
+private:
+    void check_next_workspace();
+    void cancel_close();
+
+    QStackedWidget* m_stack { nullptr };
+    QVector<QPointer<BrowserWindow>> m_workspaces;
+    QPointer<BrowserWindow> m_before_close;
+    bool m_checking_close { false };
+    bool m_closing { false };
+    bool m_destroying { false };
+};
+
+// A widget's workspace is its closest BrowserWindow ancestor; the native frame returns its active workspace.
+BrowserWindow* browser_window_for_widget(QWidget const*);
+
+}

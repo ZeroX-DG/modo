@@ -1,8 +1,31 @@
 diff --git a/ladybird/UI/Qt/WindowToolbar.h b/ladybird/UI/Qt/WindowToolbar.h
-index 42d7d3726ac..3aee51299a9 100644
+index 42d7d3726ac..2e51ef48a43 100644
 --- a/ladybird/UI/Qt/WindowToolbar.h
 +++ b/ladybird/UI/Qt/WindowToolbar.h
-@@ -67,7 +67,7 @@ public:
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include <UI/ProfileContext.h>
++
+ #include <AK/Optional.h>
+ #include <AK/kmalloc.h>
+ #include <LibWebView/FileDownloader.h>
+@@ -55,11 +57,12 @@ class WindowToolbar final
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
+-    WindowToolbar(WebView::IsPrivate, QWidget* parent);
++    WindowToolbar(ProfileContext&, WebView::IsPrivate, QWidget* parent);
+     virtual ~WindowToolbar() override;
+ 
+     static int toolbar_height(bool window_controls_visible);
+ 
++    ProfileContext& profile_context() const { return m_profile; }
+     void bind(Tab*);
+     void release_location_edit(Tab&);
+ 
+@@ -67,7 +70,7 @@ public:
      // controls, here.
      QWidget& sidebar_slot() { return *m_sidebar_slot; }
      void set_window_controls_visible(bool);
@@ -11,3 +34,11 @@ index 42d7d3726ac..3aee51299a9 100644
      void set_leading_room(int);
      void update_window_control_icons();
      void set_vertical_tabs_enabled(bool);
+@@ -132,6 +135,7 @@ private:
+     void apply_contents_opacity();
+     void update_performance_monitor_row();
+ 
++    ProfileContext& m_profile;
+     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
+     QPointer<Tab> m_tab;
+     // The tab whose history a back or forward button's menu lists, which stays the same while the menu is open.

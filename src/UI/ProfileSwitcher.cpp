@@ -7,13 +7,11 @@
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Theme.h>
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QMessageBox>
 #include <QPainter>
-#include <QProcess>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTimer>
@@ -57,7 +55,7 @@ public:
     virtual QSize sizeHint() const override { return { 24, 24 }; }
 
 protected:
-    // Each process keeps its own profile selected.
+    // The selected circle belongs to this persistent profile workspace.
     virtual void nextCheckState() override { }
 
     virtual void paintEvent(QPaintEvent*) override
@@ -113,8 +111,9 @@ protected:
     }
 };
 
-ProfileSwitcher::ProfileSwitcher(QWidget* parent)
+ProfileSwitcher::ProfileSwitcher(ProfileContext& profile, QWidget* parent)
     : QWidget(parent)
+    , m_profile(profile)
 {
     setFixedHeight(36);
     setAccessibleName("Profiles");
@@ -124,8 +123,7 @@ ProfileSwitcher::ProfileSwitcher(QWidget* parent)
     layout->setSpacing(4);
     layout->addStretch(1);
 
-    auto const& application = Application::the();
-    m_current_profile = new ProfileCircleButton(qstring_from_ak_string(application.current_profile_identifier()), qstring_from_ak_string(application.current_profile_identity()), true, this);
+    m_current_profile = new ProfileCircleButton(qstring_from_ak_string(m_profile.identifier()), qstring_from_ak_string(m_profile.identity()), true, this);
     layout->addWidget(m_current_profile, 0, Qt::AlignVCenter);
 
     m_other_profiles = new ProfileCircles(this);
@@ -168,7 +166,7 @@ void ProfileSwitcher::refresh()
     data_root = QFileInfo(data_root).dir().absolutePath();
 #endif
     QDir profiles(QDir(data_root).filePath("Ladybird/Profiles"));
-    auto current_identity = qstring_from_ak_string(Application::the().current_profile_identity());
+    auto current_identity = qstring_from_ak_string(m_profile.identity());
     QStringList names;
     for (auto const& entry : profiles.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         auto name = entry.fileName();
@@ -185,10 +183,14 @@ void ProfileSwitcher::refresh()
     }
     for (auto const& name : names) {
         auto* button = new ProfileCircleButton(name, QFileInfo(profiles.filePath(name)).canonicalFilePath(), false, m_other_profiles->widget());
-        connect(button, &QToolButton::clicked, this, [this, name] {
-            // Profile coordination forwards this request to its existing process, or starts a new one.
-            if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), { "--profile", name, "--new-window" }))
-                QMessageBox::warning(this, "Unable to open profile", QString("Could not open the profile “%1”.").arg(name));
+        auto identity = ak_byte_string_from_qstring(QFileInfo(profiles.filePath(name)).canonicalFilePath());
+        connect(button, &QToolButton::clicked, this, [this, name, identity] {
+            auto* workspace = browser_window_for_widget(this);
+            if (!workspace)
+                return;
+            auto result = Application::the().switch_profile(*workspace, ak_byte_string_from_qstring(name), identity);
+            if (result.is_error())
+                QMessageBox::warning(this, "Unable to switch profile", qformatted("{}", result.error()));
         });
         m_profiles_layout->addWidget(button);
     }

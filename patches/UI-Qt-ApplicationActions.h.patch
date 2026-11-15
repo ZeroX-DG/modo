@@ -1,0 +1,30 @@
+diff --git a/ladybird/UI/Qt/ApplicationActions.h b/ladybird/UI/Qt/ApplicationActions.h
+index dd1afedef97..c29eeb72b5e 100644
+--- a/ladybird/UI/Qt/ApplicationActions.h
++++ b/ladybird/UI/Qt/ApplicationActions.h
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include <UI/ProfileContext.h>
++
+ #include <AK/String.h>
+ #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
+ #include <LibWebCommon/Loader/UserAgent.h>
+@@ -34,7 +36,7 @@ public:
+ 
+     static ApplicationActions& the();
+ 
+-    explicit ApplicationActions(PageOptions const&);
++    ApplicationActions(ProfileContext&, PageOptions const&);
+     virtual ~ApplicationActions() override;
+ 
+     void update_for_active_view();
+@@ -70,6 +72,7 @@ public:
+     Menu& debug_menu() { return *m_debug_menu; }
+ 
+ private:
++    ProfileContext& m_profile;
+     virtual void appearance_changed() override;
+     virtual void content_settings_changed() override;
+     virtual void tab_settings_changed() override;

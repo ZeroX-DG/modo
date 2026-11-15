@@ -318,7 +318,7 @@ namespace Ladybird
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        TabWidget(WebView::IsPrivate, QWidget *parent);
+        TabWidget(ProfileContext&, WebView::IsPrivate, QWidget *parent);
 
         TabBar *tab_bar() const { return m_tab_bar; }
 
@@ -477,6 +477,7 @@ namespace Ladybird
         QToolButton *m_maximize_window_button{nullptr};
         QToolButton *m_close_window_button{nullptr};
         QWidget *m_window_controls{nullptr};
+        ProfileContext& m_profile;
         WindowToolbar *m_toolbar{nullptr};
         BookmarksBarContainer *m_bookmarks_bar{nullptr};
         SandboxOffBar *m_sandbox_off_bar{nullptr};

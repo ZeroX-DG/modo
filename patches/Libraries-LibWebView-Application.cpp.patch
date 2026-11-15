@@ -1,0 +1,29 @@
+diff --git a/ladybird/Libraries/LibWebView/Application.cpp b/ladybird/Libraries/LibWebView/Application.cpp
+index 5f8ffc690d7..154f0a1a987 100644
+--- a/ladybird/Libraries/LibWebView/Application.cpp
++++ b/ladybird/Libraries/LibWebView/Application.cpp
+@@ -299,6 +299,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
+     Optional<StringView> profile_name;
+     Optional<StringView> profile_path;
+     bool temporary_profile = false;
++    bool require_profile_owner = false;
+     bool allow_popups = false;
+     bool disable_scripting = false;
+     bool disable_sql_database = false;
+@@ -392,6 +393,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
+     args_parser.add_option(profile_name, "Select or create a named profile", "profile", 0, "name");
+     args_parser.add_option(profile_path, "Use a self-contained profile at an absolute path", "profile-path", 0, "path");
+     args_parser.add_option(temporary_profile, "Use a temporary profile that is removed on clean shutdown", "temporary-profile");
++    args_parser.add_option(require_profile_owner, "Fail instead of forwarding to an existing profile process", "require-profile-owner");
+ #endif
+     args_parser.add_option(allow_popups, "Disable popup blocking by default", "allow-popups");
+     args_parser.add_option(disable_scripting, "Disable scripting by default", "disable-scripting");
+@@ -619,7 +621,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
+ 
+     m_browser_process = make<BrowserProcess>();
+     if (coordinate_browser_process) {
+-        auto disposition = TRY(m_browser_process->connect(m_browser_options.raw_urls, m_browser_options.new_window, profile().paths().runtime, profile_identity));
++        auto disposition = TRY(m_browser_process->connect(m_browser_options.raw_urls, m_browser_options.new_window, profile().paths().runtime, profile_identity, !require_profile_owner));
+         if (disposition == BrowserProcess::ProcessDisposition::ExitProcess) {
+             m_should_exit_after_profile_coordination = true;
+             return {};

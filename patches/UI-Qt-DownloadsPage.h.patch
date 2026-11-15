@@ -1,0 +1,13 @@
+diff --git a/ladybird/UI/Qt/DownloadsPage.h b/ladybird/UI/Qt/DownloadsPage.h
+index a747d21fabb..f65b10f7d60 100644
+--- a/ladybird/UI/Qt/DownloadsPage.h
++++ b/ladybird/UI/Qt/DownloadsPage.h
+@@ -15,7 +15,7 @@ class DownloadsPage final
+     : public WebUIPage
+     , public RemoteDownloadsObserver {
+ public:
+-    DownloadsPage(u64 web_ui_id, WebView::IsPrivate);
++    DownloadsPage(ProfileContext& profile, u64 web_ui_id, WebView::IsPrivate);
+ 
+     virtual void received_message(String const& name, JsonValue const& data) override;
+ 

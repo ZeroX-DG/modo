@@ -1,0 +1,40 @@
+diff --git a/ladybird/UI/Qt/Tab.h b/ladybird/UI/Qt/Tab.h
+index 68d2e6c19da..7c111ac6aa6 100644
+--- a/ladybird/UI/Qt/Tab.h
++++ b/ladybird/UI/Qt/Tab.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include <UI/ProfileContext.h>
++
+ #include <AK/Function.h>
+ #include <AK/HashMap.h>
+ #include <AK/Optional.h>
+@@ -79,8 +81,8 @@ class Tab final
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
+-    Tab(BrowserWindow* window, Optional<u64> hub_view_id = {});
+-    Tab(BrowserWindow* window, DeferredTab);
++    Tab(ProfileContext&, BrowserWindow* window, Optional<u64> hub_view_id = {});
++    Tab(ProfileContext&, BrowserWindow* window, DeferredTab);
+     virtual ~Tab() override;
+ 
+     WebContentView& view()
+@@ -144,6 +146,7 @@ public:
+     LocationEdit& location_edit() { return *m_location_edit; }
+     WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
+ 
++    ProfileContext& profile_context() const { return m_profile; }
+     void set_window(BrowserWindow&);
+     void update_hover_label();
+ 
+@@ -228,6 +231,7 @@ private:
+     FindInPageWidget* m_find_in_page { nullptr };
+     QPointer<RestoreSessionCard> m_restore_session_card;
+     Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;
++    ProfileContext& m_profile;
+     BrowserWindow* m_window { nullptr };
+     QString m_title;
+     Optional<QString> m_fixed_title;

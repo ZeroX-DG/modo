@@ -7,6 +7,9 @@
 
 #pragma once
 
+#include <UI/ProfileContext.h>
+#include <UI/ProfileWindow.h>
+
 #include <AK/Optional.h>
 #include <AK/kmalloc.h>
 #include <LibURL/URL.h>
@@ -153,9 +156,45 @@ public:
         int m_index { 0 };
     };
 
-    BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {});
+    BrowserWindow(ProfileContext&, ProfileWindow&, Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {});
     virtual ~BrowserWindow() override;
 
+    ProfileContext& profile_context() const { return m_profile; }
+    ProfileWindow& profile_window() const { return m_profile_window; }
+    // Frame operations target the one native window; tabs and page callbacks remain bound to this workspace.
+    void show() { m_profile_window.activate_workspace(*this); m_profile_window.show(); }
+    void showMaximized() { m_profile_window.activate_workspace(*this); m_profile_window.showMaximized(); }
+    void showMinimized() { m_profile_window.showMinimized(); }
+    void showNormal() { m_profile_window.showNormal(); }
+    void showFullScreen() { m_profile_window.showFullScreen(); }
+    void activateWindow() { m_profile_window.activate_workspace(*this); m_profile_window.activateWindow(); }
+    void raise() { m_profile_window.raise(); }
+    bool close() { return m_profile_window.close(); }
+    bool close_workspace() { return QMainWindow::close(); }
+    bool isActiveWindow() const { return m_profile_window.isActiveWindow(); }
+    bool isFullScreen() const { return m_profile_window.isFullScreen(); }
+    bool isMaximized() const { return m_profile_window.isMaximized(); }
+    bool isMinimized() const { return m_profile_window.isMinimized(); }
+    Qt::WindowStates windowState() const { return m_profile_window.windowState(); }
+    void setWindowState(Qt::WindowStates state) { m_profile_window.setWindowState(state); }
+    Qt::WindowFlags windowFlags() const { return m_profile_window.windowFlags(); }
+    void setWindowFlag(Qt::WindowType flag, bool on = true) { m_profile_window.setWindowFlag(flag, on); }
+    QWindow* windowHandle() const { return m_profile_window.windowHandle(); }
+    QPoint pos() const { return m_profile_window.pos(); }
+    QRect geometry() const { return m_profile_window.geometry(); }
+    QRect frameGeometry() const { return m_profile_window.frameGeometry(); }
+    void move(QPoint point) { m_profile_window.move(point); }
+    void move(int x, int y) { m_profile_window.move(x, y); }
+    void resize(int width, int height) { m_profile_window.resize(width, height); }
+    void resize(QSize size) { m_profile_window.resize(size); }
+    void setGeometry(QRect rect) { m_profile_window.setGeometry(rect); }
+    void setGeometry(int x, int y, int width, int height) { m_profile_window.setGeometry(x, y, width, height); }
+    void setWindowTitle(QString const& title)
+    {
+        QMainWindow::setWindowTitle(title);
+        if (m_profile_window.active_workspace() == this)
+            m_profile_window.setWindowTitle(title);
+    }
     WebContentView& view() const { return m_current_tab->view(); }
     WebView::IsPrivate is_private() const { return m_is_private; }
     SessionStore& session() const;
@@ -204,7 +243,7 @@ public:
     void on_tab_navigated_by_user(Tab&);
     FullscreenMode& fullscreen_mode();
 
-    static bool has_chrome_in_titlebar();
+    bool has_chrome_in_titlebar() const;
 
     void show_window_context_menu(QPoint global_position);
 
@@ -314,7 +353,7 @@ private:
     void update_menu_bar_visibility();
     void update_menu_bar_window_control_icons();
     void update_window_decoration_state();
-    static bool uses_client_side_decorations();
+    bool uses_client_side_decorations() const;
     void toggle_window_maximized();
     bool start_window_move();
     void set_always_on_top(bool);
@@ -324,6 +363,8 @@ private:
 
     WindowScreenObserver* m_screen_observer { nullptr };
 
+    ProfileContext& m_profile;
+    ProfileWindow& m_profile_window;
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
 
     TabWidget* m_tabs_container { nullptr };

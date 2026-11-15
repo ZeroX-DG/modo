@@ -1,0 +1,165 @@
+diff --git a/ladybird/UI/Qt/DownloadsPage.cpp b/ladybird/UI/Qt/DownloadsPage.cpp
+index 7f4f154a94f..97bd113fa4e 100644
+--- a/ladybird/UI/Qt/DownloadsPage.cpp
++++ b/ladybird/UI/Qt/DownloadsPage.cpp
+@@ -34,7 +34,7 @@ static String path_string_for_display(StringView path)
+     return String::from_utf8_with_replacement_character(path, String::WithBOMHandling::No);
+ }
+ 
+-static JsonObject serialize_download(FileDownloader::Download const& download)
++static JsonObject serialize_download(RemoteDownloads& downloads, FileDownloader::Download const& download)
+ {
+     JsonObject serialized;
+     serialized.set("id"sv, download.id);
+@@ -54,7 +54,7 @@ static JsonObject serialize_download(FileDownloader::Download const& download)
+     serialized.set("secondsRemaining"sv, time_remaining.has_value() ? JsonValue { time_remaining->to_seconds() } : JsonValue {});
+ 
+     JsonArray segments;
+-    for (auto const& segment : RemoteDownloads::the().segment_progress(download.id)) {
++    for (auto const& segment : downloads.segment_progress(download.id)) {
+         JsonObject serialized_segment;
+         serialized_segment.set("start"sv, segment.start_offset);
+         serialized_segment.set("end"sv, segment.end_offset);
+@@ -74,8 +74,9 @@ static bool is_download_of_session(FileDownloader::Download const& download, Web
+     return download.is_private == is_private;
+ }
+ 
+-DownloadsPage::DownloadsPage(u64 web_ui_id, WebView::IsPrivate is_private)
+-    : WebUIPage(web_ui_id)
++DownloadsPage::DownloadsPage(ProfileContext& profile, u64 web_ui_id, WebView::IsPrivate is_private)
++    : WebUIPage(profile, web_ui_id)
++    , RemoteDownloadsObserver(profile)
+     , m_is_private(is_private)
+ {
+ }
+@@ -85,7 +86,7 @@ void DownloadsPage::received_message(String const& name, JsonValue const& data)
+     if (name == "loadDownloads"sv)
+         load_downloads();
+     else if (name == "pruneInactiveDownloads"sv)
+-        RemoteDownloads::the().prune_inactive_downloads(m_is_private);
++        profile_context().downloads().prune_inactive_downloads(m_is_private);
+     else if (name == "cancelDownload"sv)
+         cancel_download(data);
+     else if (name == "pauseDownload"sv)
+@@ -101,13 +102,13 @@ void DownloadsPage::received_message(String const& name, JsonValue const& data)
+ void DownloadsPage::download_added(FileDownloader::Download const& download)
+ {
+     if (is_download_of_session(download, m_is_private))
+-        send_message("downloadAdded"_string, serialize_download(download));
++        send_message("downloadAdded"_string, serialize_download(profile_context().downloads(), download));
+ }
+ 
+ void DownloadsPage::download_updated(FileDownloader::Download const& download)
+ {
+     if (is_download_of_session(download, m_is_private))
+-        send_message("downloadUpdated"_string, serialize_download(download));
++        send_message("downloadUpdated"_string, serialize_download(profile_context().downloads(), download));
+ }
+ 
+ void DownloadsPage::download_removed(u64 id, WebView::IsPrivate is_private)
+@@ -118,17 +119,17 @@ void DownloadsPage::download_removed(u64 id, WebView::IsPrivate is_private)
+ 
+ void DownloadsPage::load_downloads()
+ {
+-    auto downloads = RemoteDownloads::the().downloads_of_session(m_is_private);
++    auto downloads = profile_context().downloads().downloads_of_session(m_is_private);
+ 
+     JsonArray serialized_downloads;
+     serialized_downloads.ensure_capacity(downloads.size());
+     for (auto const& download : downloads)
+-        serialized_downloads.must_append(serialize_download(download));
++        serialized_downloads.must_append(serialize_download(profile_context().downloads(), download));
+ 
+     send_message("loadDownloads"_string, move(serialized_downloads));
+ }
+ 
+-static Optional<FileDownloader::Download const&> download_from_message(JsonValue const& data, WebView::IsPrivate is_private)
++static Optional<FileDownloader::Download const&> download_from_message(RemoteDownloads& downloads, JsonValue const& data, WebView::IsPrivate is_private)
+ {
+     if (!data.is_object())
+         return {};
+@@ -137,7 +138,7 @@ static Optional<FileDownloader::Download const&> download_from_message(JsonValue
+     if (!id.has_value())
+         return {};
+ 
+-    auto download = RemoteDownloads::the().download(*id);
++    auto download = downloads.download(*id);
+     if (!download.has_value() || !is_download_of_session(*download, is_private))
+         return {};
+     return download;
+@@ -145,44 +146,44 @@ static Optional<FileDownloader::Download const&> download_from_message(JsonValue
+ 
+ void DownloadsPage::cancel_download(JsonValue const& data)
+ {
+-    auto download = download_from_message(data, m_is_private);
++    auto download = download_from_message(profile_context().downloads(), data, m_is_private);
+     if (!download.has_value())
+         return;
+ 
+     if (!FileDownloader::status_is_active(download->status))
+         return;
+ 
+-    RemoteDownloads::the().cancel_download(download->id);
++    profile_context().downloads().cancel_download(download->id);
+ }
+ 
+ void DownloadsPage::pause_download(JsonValue const& data)
+ {
+-    auto download = download_from_message(data, m_is_private);
++    auto download = download_from_message(profile_context().downloads(), data, m_is_private);
+     if (!download.has_value())
+         return;
+ 
+     if (download->status != FileDownloader::DownloadStatus::InProgress || !download->can_resume)
+         return;
+ 
+-    RemoteDownloads::the().pause_download(download->id);
++    profile_context().downloads().pause_download(download->id);
+ }
+ 
+ void DownloadsPage::resume_download(JsonValue const& data)
+ {
+-    auto download = download_from_message(data, m_is_private);
++    auto download = download_from_message(profile_context().downloads(), data, m_is_private);
+     if (!download.has_value())
+         return;
+ 
+     if (download->status != FileDownloader::DownloadStatus::Paused)
+         return;
+ 
+-    RemoteDownloads::the().resume_download(download->id);
++    profile_context().downloads().resume_download(download->id);
+ }
+ 
+ // Opening a download can run it, so only the user's own click in the page opens one or shows it in its folder.
+ void DownloadsPage::open_download(JsonValue const& data)
+ {
+-    auto download = download_from_message(data, m_is_private);
++    auto download = download_from_message(profile_context().downloads(), data, m_is_private);
+     if (!download.has_value())
+         return;
+ 
+@@ -191,12 +192,12 @@ void DownloadsPage::open_download(JsonValue const& data)
+ 
+     if (!consume_user_activation())
+         return;
+-    RemoteDownloads::the().open(download->id);
++    profile_context().downloads().open(download->id);
+ }
+ 
+ void DownloadsPage::show_download_in_folder(JsonValue const& data)
+ {
+-    auto download = download_from_message(data, m_is_private);
++    auto download = download_from_message(profile_context().downloads(), data, m_is_private);
+     if (!download.has_value())
+         return;
+ 
+@@ -205,7 +206,7 @@ void DownloadsPage::show_download_in_folder(JsonValue const& data)
+ 
+     if (!consume_user_activation())
+         return;
+-    RemoteDownloads::the().show_in_folder(download->id);
++    profile_context().downloads().show_in_folder(download->id);
+ }
+ 
+ }

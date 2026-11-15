@@ -1,0 +1,13 @@
+diff --git a/ladybird/UI/Qt/WebContentViewWindows.cpp b/ladybird/UI/Qt/WebContentViewWindows.cpp
+index f090556d329..c3a79b4af47 100644
+--- a/ladybird/UI/Qt/WebContentViewWindows.cpp
++++ b/ladybird/UI/Qt/WebContentViewWindows.cpp
+@@ -118,7 +118,7 @@ void WebContentView::render(QRhiCommandBuffer* command_buffer)
+     if (auto const* d3d_handle = paintable->shared_image_buffer->windows_d3d_handle()) {
+         auto* imported_texture = imported_d3d_texture_for(*paintable->shared_image_buffer, *d3d_handle);
+         if (!imported_texture) {
+-            HubConnection::the().async_notify_compositor_gpu_presentation_unavailable();
++            hub().async_notify_compositor_gpu_presentation_unavailable();
+             return;
+         }
+ 

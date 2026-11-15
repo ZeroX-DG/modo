@@ -1,0 +1,22 @@
+diff --git a/ladybird/UI/Qt/PictureInPictureWindow.cpp b/ladybird/UI/Qt/PictureInPictureWindow.cpp
+index 4781ff79896..2aea9699da2 100644
+--- a/ladybird/UI/Qt/PictureInPictureWindow.cpp
++++ b/ladybird/UI/Qt/PictureInPictureWindow.cpp
+@@ -86,7 +86,7 @@ public:
+             .owner_view_id = owner_view.view_id(),
+             .is_tab = false,
+         };
+-        m_view = new WebContentView(this, view_id, view_initial_state);
++        m_view = new WebContentView(owner_view.profile_context(), this, view_id, view_initial_state);
+         m_screen_observer->on_device_pixel_ratio_change = [this] {
+             m_view->set_device_pixel_ratio(m_screen_observer->device_pixel_ratio());
+         };
+@@ -232,7 +232,7 @@ private:
+     // minimized, to play the video there.
+     void go_back_to_tab(u64 owner_view_id)
+     {
+-        if (auto* owner = RemoteView::find(owner_view_id)) {
++        if (auto* owner = RemoteView::find(m_view->profile_context(), owner_view_id)) {
+             auto* browser_window = static_cast<WebContentView&>(*owner).window();
+             browser_window->setWindowState(browser_window->windowState() & ~Qt::WindowMinimized);
+             browser_window->raise();

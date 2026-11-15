@@ -8,11 +8,12 @@ Duplicate identities are rejected, and registering additional contexts preserves
 the first context's address and its role as the startup profile.
 
 A context owns its settings, Hub connection, history, bookmarks, autocomplete,
-normal and private session stores, favicon stores, and browser-owned pages.
+normal and private session stores, favicon stores, browser-owned pages, UI actions,
+downloads, picture-in-picture windows, and external-URL handlers.
 Private stores are lazy and resetting one context's private session does not
 affect another. Pages and bookmark observers are destroyed before their stores.
 The application continues to own QApplication, the event loop, platform
-integration, windows, and application actions.
+integration, and the top-level browser windows.
 
 Startup registers the context after the Hub returns its identity, before
 initializing the stores. The UI never obtains the profile from the Hub's
@@ -20,23 +21,79 @@ process-local `WebView::Application` singleton in separate-Hub builds. In-proces
 Hub builds register the context while creating platform actions instead.
 Early exits such as `--help` may have no registered context.
 
-Application's compatibility accessors remain pinned to the startup context.
-Registering a context only allocates its ownership container: it does not launch
-a Hub, initialize its stores, or switch a window. Existing profile-circle clicks
-still open another window. Settings persistence captures its owning context
-rather than resolving a global connection when the callback runs.
+Windows, tabs, content views, toolbar and bookmark controls, location editors,
+and suggestion providers receive an explicit context. A tab retains its context
+when moved, and moving tabs between different profiles is rejected. View IDs are
+looked up within their context rather than in a process-wide map.
 
-Before enabling multiple live profiles, tabs, RemoteView, HubConnection's global
-lookup, asynchronous callbacks, and window actions must receive explicit profile
-contexts. Each additional context will also need its own initialization and
-shutdown path. Global view-ID registries and downloads still require connection
-scoping. Do not make the compatibility accessors follow the selected circle;
-background events must always retain their originating profile.
+Each Hub connection binds to one context after initialization. Incoming view
+messages, settings changes, browser-owned page messages, and download updates
+are dispatched through that connection's context. Dialog replies, prepared-close
+completion, autocomplete cancellation, geolocation, translation, and spelling
+callbacks retain weak references to the originating connection. Context menus
+and deferred external-URL callbacks retain weak references to the originating
+view, so closing it cannot redirect an action to a reused ID or another profile.
+
+Hub-originated window and tab creation carries its profile to the window lookup
+and new-window factory. Window selection matches both profile and privacy.
+Picture-in-picture IDs, external-handler IDs, download IDs, request IDs, and
+prepared-close IDs are scoped to their context or connection. Native resize
+waits and edit/debug actions use the view or action owner's connection.
+Closed-session window IDs are matched within their profile. Private-session
+reset checks only that profile's windows, and a generation guard drops replies
+from an earlier canceled reset.
+
+`ProfileWindow` owns one native window and a stack of `BrowserWindow` workspaces.
+Each workspace keeps its own tabs, sidebar, toolbar, profile context, and session
+window ID. Switching circles activates the workspace in that frame; it does not
+recreate its tabs or open a second native window. The selected profile's UI
+rebinds the shared keyboard actions, while background views and asynchronous
+replies keep their original context. Window movement, geometry, fullscreen, and
+native activation belong to the frame. Closing the frame checks every workspace;
+quitting saves all loaded profiles' stores.
+
+The first click on an unloaded named profile starts another Hub, registers its
+context, initializes its stores and actions, and creates its workspace. Saved
+windows for that profile are restored as tabs in that workspace. Later clicks
+reuse it. Each loaded Hub remains alive while the UI is running. An existing
+profile can also be opened in another frame without changing its context.
+
+Profiles already owned by a different UI process cannot be imported. The loader
+uses `--require-profile-owner` so a click fails with an explanation instead of
+forwarding the request to another process and opening a new window. Close the
+other process before loading that profile in this window. The current implementation
+requires the separate-Hub build used on macOS and Linux.
+
+Application's compatibility accessors stay pinned to the startup context.
+Settings persistence captures its owning context rather than resolving a global
+connection when the callback runs. Do not make compatibility accessors follow the
+selected circle; background events must retain their originating profile.
+
+Per-profile crash recovery, an aggregate Task Manager, and OS notification routing
+remain later lifecycle work. Hub loss still ends the UI, as it did for the
+single-profile browser. The Task Manager and OS notification backend retain their
+startup-profile routing.
 
 The registry and private-session isolation tests live in
-`tests/ProfileManager.cpp` and run in the existing `TestUIQt` target:
+`tests/ProfileManager.cpp`. `tests/ProfileRouting.cpp` tests overlapping request
+IDs across real IPC connection objects, profile-specific autocomplete
+cancellation, and overlapping download IDs. Both run in `TestUIQt`:
 
 ```sh
 cmake --build ladybird/Build/release --target ladybird TestUIQt
-ladybird/Build/release/bin/TestUIQt '*profile*'
+ladybird/Build/release/bin/TestUIQt --suite ProfileManager
+ladybird/Build/release/bin/TestUIQt --suite ProfileRouting
 ```
+
+The native integration test clicks the actual circle buttons, checks that both
+Hubs stay connected, verifies that the native window ID and both tab workspaces
+survive switching, opens Settings in the selected profile, and quits through the
+normal close checks. Its runner isolates all browser data and validates that both
+profiles save their tabs and finish cleanly. Run it on a desktop session:
+
+```sh
+cmake --build ladybird/Build/release --target TestProfileWindow
+python3 tests/run-profile-window.py ladybird/Build/release/bin/Modo.app/Contents/MacOS/TestProfileWindow
+```
+
+On Linux, use `ladybird/Build/release/bin/TestProfileWindow` as the executable.

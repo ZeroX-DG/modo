@@ -1,0 +1,70 @@
+diff --git a/ladybird/UI/Qt/RemoteDownloads.cpp b/ladybird/UI/Qt/RemoteDownloads.cpp
+index 0f08d3114fe..5beb010dc6c 100644
+--- a/ladybird/UI/Qt/RemoteDownloads.cpp
++++ b/ladybird/UI/Qt/RemoteDownloads.cpp
+@@ -12,8 +12,7 @@ namespace Ladybird {
+ 
+ RemoteDownloads& RemoteDownloads::the()
+ {
+-    static RemoteDownloads s_the;
+-    return s_the;
++    return Application::the().profile_context().downloads();
+ }
+ 
+ static RemoteDownloads::Download download_from(Hub::DownloadState const& state)
+@@ -105,17 +104,17 @@ bool RemoteDownloads::has_unresumable_downloads() const
+ 
+ void RemoteDownloads::cancel_download(u64 id)
+ {
+-    HubConnection::the().async_cancel_download(id);
++    (*m_profile.hub_connection()).async_cancel_download(id);
+ }
+ 
+ void RemoteDownloads::pause_download(u64 id)
+ {
+-    HubConnection::the().async_pause_download(id);
++    (*m_profile.hub_connection()).async_pause_download(id);
+ }
+ 
+ void RemoteDownloads::resume_download(u64 id)
+ {
+-    HubConnection::the().async_resume_download(id);
++    (*m_profile.hub_connection()).async_resume_download(id);
+ }
+ 
+ void RemoteDownloads::open_path(ByteString const& path, StringView error_message)
+@@ -145,27 +144,28 @@ void RemoteDownloads::show_in_folder(u64 id)
+ 
+ void RemoteDownloads::prune_inactive_downloads(WebView::IsPrivate is_private)
+ {
+-    HubConnection::the().async_prune_inactive_downloads(is_private);
++    (*m_profile.hub_connection()).async_prune_inactive_downloads(is_private);
+ }
+ 
+ void RemoteDownloads::pause_active_downloads()
+ {
+-    HubConnection::the().async_pause_active_downloads();
++    (*m_profile.hub_connection()).async_pause_active_downloads();
+ }
+ 
+ void RemoteDownloads::cancel_unresumable_downloads()
+ {
+-    HubConnection::the().async_cancel_unresumable_downloads();
++    (*m_profile.hub_connection()).async_cancel_unresumable_downloads();
+ }
+ 
+-RemoteDownloadsObserver::RemoteDownloadsObserver()
++RemoteDownloadsObserver::RemoteDownloadsObserver(ProfileContext& profile)
++    : m_downloads(profile.downloads())
+ {
+-    RemoteDownloads::the().m_observers.append(*this);
++    m_downloads.m_observers.append(*this);
+ }
+ 
+ RemoteDownloadsObserver::~RemoteDownloadsObserver()
+ {
+-    RemoteDownloads::the().m_observers.remove_first_matching([&](auto& observer) { return &observer == this; });
++    m_downloads.m_observers.remove_first_matching([&](auto& observer) { return &observer == this; });
+ }
+ 
+ }

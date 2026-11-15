@@ -1,0 +1,15 @@
+diff --git a/ladybird/UI/Qt/VersionPage.h b/ladybird/UI/Qt/VersionPage.h
+index 9d23bc09ff0..282caf5852e 100644
+--- a/ladybird/UI/Qt/VersionPage.h
++++ b/ladybird/UI/Qt/VersionPage.h
+@@ -12,8 +12,8 @@ namespace Ladybird {
+ 
+ class VersionPage final : public WebUIPage {
+ public:
+-    explicit VersionPage(u64 web_ui_id)
+-        : WebUIPage(web_ui_id)
++    explicit VersionPage(ProfileContext& profile, u64 web_ui_id)
++        : WebUIPage(profile, web_ui_id)
+     {
+     }
+ 

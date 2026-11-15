@@ -33,4 +33,10 @@ ProfileContext& ProfileManager::initial_profile() const
     return *m_initial_profile;
 }
 
+void ProfileManager::for_each(Function<void(ProfileContext&)> const& callback) const
+{
+    for (auto const& [identity, context] : m_profiles)
+        callback(*context);
+}
+
 }

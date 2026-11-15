@@ -1,0 +1,30 @@
+diff --git a/ladybird/UI/Qt/SuggestionProvider.h b/ladybird/UI/Qt/SuggestionProvider.h
+index 12435c85277..f88eeb9067f 100644
+--- a/ladybird/UI/Qt/SuggestionProvider.h
++++ b/ladybird/UI/Qt/SuggestionProvider.h
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include <UI/ProfileContext.h>
++
+ #include <LibWebView/Autocomplete.h>
+ #include <LibWebView/Omnibox.h>
+ 
+@@ -16,7 +18,7 @@ class SuggestionProvider final : public WebView::OmniboxSuggestionProvider {
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
+-    explicit SuggestionProvider(WebView::IsPrivate);
++    explicit SuggestionProvider(ProfileContext&, WebView::IsPrivate);
+     virtual ~SuggestionProvider() override = default;
+ 
+     virtual void query(WebView::AutocompleteQueryID, String, size_t max_suggestions) override;
+@@ -24,6 +26,7 @@ public:
+     virtual void record_engagement(WebView::OmniboxEngagement) override;
+ 
+ private:
++    ProfileContext& m_profile;
+     WebView::Autocomplete m_autocomplete;
+ };
+ 

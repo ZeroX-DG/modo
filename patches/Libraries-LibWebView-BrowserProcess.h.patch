@@ -1,0 +1,13 @@
+diff --git a/ladybird/Libraries/LibWebView/BrowserProcess.h b/ladybird/Libraries/LibWebView/BrowserProcess.h
+index c182a7cae95..f648a334133 100644
+--- a/ladybird/Libraries/LibWebView/BrowserProcess.h
++++ b/ladybird/Libraries/LibWebView/BrowserProcess.h
+@@ -55,7 +55,7 @@ public:
+     BrowserProcess() = default;
+     ~BrowserProcess();
+ 
+-    ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity);
++    ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity, bool forward_to_existing = true);
+ 
+     Function<void(Vector<URL::URL> const&)> on_new_tab;
+     Function<void(Vector<URL::URL> const&)> on_new_window;

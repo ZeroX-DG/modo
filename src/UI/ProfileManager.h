@@ -21,6 +21,7 @@ public:
     ProfileContext* find(ByteString const& canonical_identity);
     ProfileContext const* find(ByteString const& canonical_identity) const;
     size_t size() const { return m_profiles.size(); }
+    void for_each(Function<void(ProfileContext&)> const&) const;
 
     // Compatibility access for the single-profile UI. Further registrations never change this context.
     ProfileContext* initial_profile_if_any() const { return m_initial_profile; }

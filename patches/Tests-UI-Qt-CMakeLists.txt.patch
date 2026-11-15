@@ -1,12 +1,26 @@
 diff --git a/ladybird/Tests/UI/Qt/CMakeLists.txt b/ladybird/Tests/UI/Qt/CMakeLists.txt
-index 0bfb6313da2..59f630e5259 100644
+index 0bfb6313da2..5ea2c55f359 100644
 --- a/ladybird/Tests/UI/Qt/CMakeLists.txt
 +++ b/ladybird/Tests/UI/Qt/CMakeLists.txt
-@@ -27,6 +27,7 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
+@@ -27,6 +27,8 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
  )
  
  set(TEST_SOURCES
 +    "${LADYBIRD_SOURCE_DIR}/../tests/ProfileManager.cpp"
++    "${LADYBIRD_SOURCE_DIR}/../tests/ProfileRouting.cpp"
      TestBackingStoreRelease.cpp
      TestChromeIcons.cpp
      TestDownloadPresentation.cpp
+@@ -92,3 +94,12 @@ if (APPLE)
+             ARGS $<TARGET_FILE:TestNativeTextEditingBindings> ${mode})
+     endforeach()
+ endif()
++
++# This integration test needs a native desktop and real Hub processes. Invoke explicitly with
++# tests/run-profile-window.py; the runner isolates all profile data from the user's browser.
++if (APPLE OR LINUX)
++    add_executable(TestProfileWindow "${LADYBIRD_SOURCE_DIR}/../tests/ProfileWindow.cpp")
++    target_link_libraries(TestProfileWindow PRIVATE ladybird_impl)
++    set_target_properties(TestProfileWindow PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ladybird>")
++    add_dependencies(TestProfileWindow ladybird)
++endif()

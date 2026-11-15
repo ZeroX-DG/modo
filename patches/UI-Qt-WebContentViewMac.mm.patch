@@ -1,0 +1,22 @@
+diff --git a/ladybird/UI/Qt/WebContentViewMac.mm b/ladybird/UI/Qt/WebContentViewMac.mm
+index 50169487592..bcad8884a25 100644
+--- a/ladybird/UI/Qt/WebContentViewMac.mm
++++ b/ladybird/UI/Qt/WebContentViewMac.mm
+@@ -128,7 +128,7 @@ void WebContentView::await_resized_frame_before_commit(u64 token)
+ 
+     auto deadline = MonotonicTime::now() + display_frame_interval(*this);
+     for (;;) {
+-        auto message = HubConnection::the().wait_for_specific_endpoint_message_until<Messages::HubClient::ViewDidHoldSynchronizedResizeFrame>(deadline);
++        auto message = hub().wait_for_specific_endpoint_message_until<Messages::HubClient::ViewDidHoldSynchronizedResizeFrame>(deadline);
+         if (!message) {
+             m_page_lags_behind_resize = true;
+             return;
+@@ -145,7 +145,7 @@ void WebContentView::release_resized_frame_with_commit(u64 token)
+ 
+     auto deadline = MonotonicTime::now() + HELD_FRAME_RELEASE_WAIT_LIMIT;
+     for (;;) {
+-        auto message = HubConnection::the().wait_for_specific_endpoint_message_until<Messages::HubClient::ViewDidCommitSynchronizedResize>(deadline);
++        auto message = hub().wait_for_specific_endpoint_message_until<Messages::HubClient::ViewDidCommitSynchronizedResize>(deadline);
+         if (!message || (message->view_id() == view_id() && message->token() == token))
+             return;
+     }

@@ -1,0 +1,13 @@
+diff --git a/ladybird/UI/Qt/BookmarksPage.h b/ladybird/UI/Qt/BookmarksPage.h
+index 64e9a398be8..a652e965dfb 100644
+--- a/ladybird/UI/Qt/BookmarksPage.h
++++ b/ladybird/UI/Qt/BookmarksPage.h
+@@ -15,7 +15,7 @@ class BookmarksPage final
+     : public WebUIPage
+     , public BookmarkStoreObserver {
+ public:
+-    explicit BookmarksPage(u64 web_ui_id);
++    explicit BookmarksPage(ProfileContext& profile, u64 web_ui_id);
+ 
+     virtual void received_message(String const& name, JsonValue const& data) override;
+ 

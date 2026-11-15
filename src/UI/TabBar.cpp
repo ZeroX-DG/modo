@@ -263,13 +263,13 @@ namespace Ladybird
 
     static void show_window_context_menu(QWidget &widget, QPoint global_position)
     {
-        if (auto *top_level_window = as_if<Ladybird::BrowserWindow>(widget.window()))
+        if (auto *top_level_window = browser_window_for_widget(&widget))
             top_level_window->show_window_context_menu(global_position);
     }
 
     static bool window_has_chrome_in_titlebar(QWidget &widget)
     {
-        auto *top_level_window = qobject_cast<Ladybird::BrowserWindow *>(widget.window());
+        auto *top_level_window = browser_window_for_widget(&widget);
         return !top_level_window || top_level_window->has_chrome_in_titlebar();
     }
 
@@ -280,12 +280,13 @@ namespace Ladybird
         if (!event.mimeData()->hasFormat(LADYBIRD_TAB_MIME_TYPE))
             return false;
 
-        auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(s_active_tab_drag_source->window());
-        auto *target_window = qobject_cast<Ladybird::BrowserWindow *>(target.window());
+        auto *source_window = browser_window_for_widget(s_active_tab_drag_source);
+        auto *target_window = browser_window_for_widget(&target);
         if (!source_window || !target_window)
             return false;
 
-        return source_window->is_private() == target_window->is_private();
+        return &source_window->profile_context() == &target_window->profile_context()
+            && source_window->is_private() == target_window->is_private();
     }
 
     static void clear_layout(QLayout &layout)
@@ -1967,7 +1968,7 @@ QLabel#LadybirdTabPreviewURL {{
             auto dragged_tab = s_active_tab_dragged_tab;
             auto drop_index = drop_index_at(event->pos());
             end_strip_drag();
-            if (auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(window()); source_window && dragged_tab)
+            if (auto *source_window = browser_window_for_widget(this); source_window && dragged_tab)
             {
                 if (auto current_index = source_window->tab_index(dragged_tab); current_index >= 0)
                     source_window->move_tab_to_window(current_index, *source_window, drop_index);
@@ -2617,13 +2618,13 @@ QLabel#LadybirdTabPreviewURL {{
 
         auto drop_target = s_pending_tab_drop_target;
 
-        if (auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(window()); source_window && dragged_tab)
+        if (auto *source_window = browser_window_for_widget(this); source_window && dragged_tab)
         {
             if (auto current_index = source_window->tab_index(dragged_tab); current_index >= 0)
             {
                 if (action == Qt::MoveAction && drop_target)
                 {
-                    if (auto *target_window = qobject_cast<Ladybird::BrowserWindow *>(drop_target->window()))
+                    if (auto *target_window = browser_window_for_widget(drop_target))
                         source_window->move_tab_to_window(current_index, *target_window, s_pending_tab_drop_index);
                 }
                 else if (!drop_target && !was_canceled && m_tab_widget->count() > 1)
@@ -2741,7 +2742,7 @@ QLabel#LadybirdTabPreviewURL {{
     //     wherever it is dropped.
     void TabBar::drag_tab_in_own_window(Tab &tab)
     {
-        auto *source_window = qobject_cast<Ladybird::BrowserWindow *>(window());
+        auto *source_window = browser_window_for_widget(this);
         if (!source_window)
             return;
 
@@ -2801,7 +2802,7 @@ QLabel#LadybirdTabPreviewURL {{
         // NB: Moving the window's last tab away closes the window, which may be the one this tab bar is in.
         if (action == Qt::MoveAction && drop_target && dragged_tab && drop_target != &tab_widget)
         {
-            if (auto *target_window = qobject_cast<Ladybird::BrowserWindow *>(drop_target->window()))
+            if (auto *target_window = browser_window_for_widget(drop_target))
             {
                 if (auto current_index = dragged_window->tab_index(dragged_tab); current_index >= 0)
                     dragged_window->move_tab_to_window(current_index, *target_window, drop_index);
@@ -3626,8 +3627,9 @@ QLabel#LadybirdTabPreviewURL {{
         return handle->startSystemMove();
     }
 
-    TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget *parent)
+    TabWidget::TabWidget(ProfileContext& profile, WebView::IsPrivate is_private, QWidget *parent)
         : QWidget(parent)
+        , m_profile(profile)
     {
         // NB: The window is marked as private before any chrome inside it is made.
         if (is_private == WebView::IsPrivate::Yes)
@@ -3635,7 +3637,7 @@ QLabel#LadybirdTabPreviewURL {{
         if (auto *top_level_window = window(); top_level_window != this)
             top_level_window->installEventFilter(this);
 
-        m_vertical_tabs_expanded_width = Application::settings().tab_settings().vertical_tabs_expanded_width.value_or(VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH);
+        m_vertical_tabs_expanded_width = m_profile.settings().tab_settings().vertical_tabs_expanded_width.value_or(VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH);
 
         m_tab_bar = new TabBar(this);
         setAcceptDrops(true);
@@ -3649,7 +3651,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_bar->setDrawBase(false);
         m_tab_bar->installEventFilter(this);
 
-        m_toolbar = new WindowToolbar(is_private, this);
+        m_toolbar = new WindowToolbar(profile, is_private, this);
         m_toolbar->installEventFilter(this);
         m_stacked_widget = new QStackedWidget(this);
         m_page_column = new QWidget(this);
@@ -3715,7 +3717,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_dismiss_timer->start();
         m_all_tabs_last_pointer_position = position; });
 
-        m_profile_switcher = new ProfileSwitcher(this);
+        m_profile_switcher = new ProfileSwitcher(profile, this);
         m_profile_switcher->installEventFilter(this);
 
         // The search button stays above New Tab in both sidebar widths.
@@ -3785,7 +3787,7 @@ QLabel#LadybirdTabPreviewURL {{
 
         m_vertical_tabs_toggle_button = new ChromeHeaderButton(m_vertical_tab_bar_column);
         m_vertical_tabs_toggle_button->setObjectName("LadybirdVerticalTabsToggleButton");
-        m_vertical_tabs_toggle_button->setDefaultAction(create_application_action(*this, ApplicationActions::the().toggle_vertical_tabs_expanded_action()));
+        m_vertical_tabs_toggle_button->setDefaultAction(create_application_action(*this, m_profile.actions().toggle_vertical_tabs_expanded_action()));
         m_vertical_tabs_toggle_button->setAutoRaise(true);
         m_vertical_tabs_toggle_button->setFocusPolicy(Qt::NoFocus);
         m_vertical_tabs_toggle_button->setIconSize({16, 16});
@@ -4530,7 +4532,7 @@ QLabel#LadybirdTabPreviewURL {{
             {
                 if (can_expand_vertical_tabs_on_hover() && !m_vertical_tabs_hover_expanded && !m_vertical_tabs_hover_expand_timer->isActive())
                 {
-                    auto delay = Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay);
+                    auto delay = m_profile.settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay);
                     m_vertical_tabs_hover_expand_timer->start(delay);
                 }
             }
@@ -4983,7 +4985,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_popover->on_recently_closed_activated = [this](size_t index)
             {
                 if (index < m_recently_closed_unit_ids.size())
-                    Application::the().reopen_recently_closed_tab(as_if<Ladybird::BrowserWindow>(window()), m_recently_closed_unit_ids[index]);
+                    Application::the().reopen_recently_closed_tab(browser_window_for_widget(this), m_recently_closed_unit_ids[index]);
             };
         }
 
@@ -5045,7 +5047,7 @@ QLabel#LadybirdTabPreviewURL {{
 
         Vector<AllTabsPopover::Entry> closed_entries;
         m_recently_closed_unit_ids.clear();
-        if (auto *browser_window = as_if<Ladybird::BrowserWindow>(window()))
+        if (auto *browser_window = browser_window_for_widget(this))
         {
             auto &session = browser_window->session();
             auto now = UnixDateTime::now();
@@ -5295,12 +5297,12 @@ QLabel#LadybirdTabPreviewURL {{
 
     void TabWidget::persist_vertical_tabs_expanded_width()
     {
-        auto tab_settings = Application::settings().tab_settings();
+        auto tab_settings = m_profile.settings().tab_settings();
 
         using ValueType = decltype(tab_settings.vertical_tabs_expanded_width)::ValueType;
         tab_settings.vertical_tabs_expanded_width = clamp(m_vertical_tabs_expanded_width, 0, NumericLimits<ValueType>::max());
 
-        Application::settings().set_tab_settings(tab_settings);
+        m_profile.settings().set_tab_settings(tab_settings);
     }
 
     void TabWidget::set_resize_handle_property(char const *property, bool enabled)
@@ -5557,7 +5559,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_vertical_tabs_hover_expand_animation->stop();
 
         auto duration = m_vertical_tabs_hover_expanded && !SystemAppearance::prefers_reduced_motion()
-            ? Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)
+            ? m_profile.settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)
             : 0;
         m_vertical_tabs_hover_expand_progress = m_vertical_tabs_hover_expanded && duration == 0 ? 1.0 : 0.0;
 

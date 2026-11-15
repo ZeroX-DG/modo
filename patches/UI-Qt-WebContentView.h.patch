@@ -1,0 +1,13 @@
+diff --git a/ladybird/UI/Qt/WebContentView.h b/ladybird/UI/Qt/WebContentView.h
+index 449680138b9..fcbd881abca 100644
+--- a/ladybird/UI/Qt/WebContentView.h
++++ b/ladybird/UI/Qt/WebContentView.h
+@@ -128,7 +128,7 @@ class WebContentView final
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
+-    WebContentView(QWidget* window, Optional<u64> hub_view_id = {}, WebContentViewInitialState initial_state = {});
++    WebContentView(ProfileContext&, QWidget* window, Optional<u64> hub_view_id = {}, WebContentViewInitialState initial_state = {});
+     virtual ~WebContentView() override;
+ 
+ #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW

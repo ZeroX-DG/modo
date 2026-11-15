@@ -101,7 +101,7 @@ static bool is_empty_window_drag_region(QWidget const& widget, QPoint position)
 static int visible_browser_window_count()
 {
     int count = 0;
-    for (auto* widget : QApplication::topLevelWidgets()) {
+    for (auto* widget : QApplication::allWidgets()) {
         if (as_if<BrowserWindow>(widget) && widget->isVisible())
             ++count;
     }
@@ -335,12 +335,18 @@ static QIcon const& app_icon(WebView::IsPrivate is_private)
     return cached_icon;
 }
 
-BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id)
-    : WebView::SettingsObserver(Application::settings())
+BrowserWindow::BrowserWindow(ProfileContext& profile, ProfileWindow& frame, Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id)
+    : QMainWindow(frame.workspace_parent(), Qt::Widget)
+    , WebView::SettingsObserver(profile.settings())
+    , m_profile(profile)
+    , m_profile_window(frame)
     , m_is_private(is_private)
-    , m_tabs_container(new TabWidget(is_private, this))
+    , m_tabs_container(new TabWidget(profile, is_private, this))
     , m_is_popup_window(is_popup_window)
 {
+    // QMainWindow adds Qt::Window even with a parent. Workspaces must be embedded widgets in the shared frame.
+    QMainWindow::setWindowFlags(Qt::Widget);
+
     // NB: The toolbar is made before the rest of the window, so it learns of the session's downloads once it is all here.
     toolbar().update_downloads_button();
 
@@ -360,26 +366,14 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
     setWindowFlag(Qt::FramelessWindowHint, uses_client_side_decorations());
 #endif
     setAttribute(Qt::WA_OpaquePaintEvent);
-#if defined(AK_OS_MACOS)
-    // NB: Qt would otherwise keep up to three window-sized surfaces for this window, and copy each whole surface from
-    //     the previous one, while the page's own layer covers nearly all of them. With one surface, Qt repaints what
-    //     the window server is reading, so the chrome above the page is shown from snapshots of the surface.
-    setAttribute(Qt::WA_NativeWindow);
-    auto surface_format = windowHandle()->format();
-    surface_format.setSwapBehavior(QSurfaceFormat::SingleBuffer);
-    windowHandle()->setFormat(surface_format);
-    m_window_chrome_snapshots.emplace(*this, [this] {
-        auto* tab = current_tab();
-        return tab && tab->view().isVisible() ? tab->view().mapTo(this, QPoint {}).y() : 0;
-    });
-#endif
     setWindowIcon(app_icon(is_private));
     qApp->installEventFilter(this);
     update_window_border();
 
     update_tabs_display();
 
-    m_screen_observer = new WindowScreenObserver(*this);
+    m_screen_observer = new WindowScreenObserver(m_profile_window);
+    m_screen_observer->setParent(this);
     m_screen_observer->on_device_pixel_ratio_change = [this] {
         for_each_tab([this](auto& tab) {
             tab.view().set_device_pixel_ratio(m_screen_observer->device_pixel_ratio());
@@ -441,11 +435,11 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
     main_layout->addWidget(m_tabs_container, 1);
 
     m_devtools_banner = new DevToolsBanner(main_widget);
-    connect(m_devtools_banner, &DevToolsBanner::launch_client_requested, this, [] {
-        HubConnection::the().async_launch_devtools_client();
+    connect(m_devtools_banner, &DevToolsBanner::launch_client_requested, this, [this] {
+        profile_context().hub_connection()->async_launch_devtools_client();
     });
-    connect(m_devtools_banner, &DevToolsBanner::disable_requested, this, [] {
-        HubConnection::the().async_toggle_devtools_enabled();
+    connect(m_devtools_banner, &DevToolsBanner::disable_requested, this, [this] {
+        profile_context().hub_connection()->async_toggle_devtools_enabled();
     });
     m_devtools_banner->hide();
     main_layout->addWidget(m_devtools_banner);
@@ -519,7 +513,7 @@ void BrowserWindow::initialize_application_actions()
 
 void BrowserWindow::initialize_application_menu()
 {
-    setMenuBar(Application::the().create_application_menu_bar(Application::ForBrowserWindow::Yes));
+    setMenuBar(Application::the().create_application_menu_bar(Application::ForBrowserWindow::Yes, &m_profile));
     menuBar()->setObjectName("LadybirdMenuBar");
 
     create_menu_bar_window_controls();
@@ -564,7 +558,7 @@ void BrowserWindow::show_window_context_menu(QPoint global_position)
 
 void BrowserWindow::update_tabs_display()
 {
-    auto const& settings = Application::settings().tab_settings();
+    auto const& settings = profile_context().settings().tab_settings();
     m_tabs_container->set_vertical_tabs_enabled(true);
     m_tabs_container->set_vertical_tabs_expanded(settings.vertical_tabs_expanded);
     m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
@@ -600,7 +594,7 @@ void BrowserWindow::open_new_tab()
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it
     //     is, rather than fading in again.
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
-    auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, TabLocation::end());
+    auto& tab = new_tab_from_url(profile_context().settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, TabLocation::end());
     tab.set_url_is_hidden(true);
     tab.focus_location_editor(focus_ring_transition);
 }
@@ -654,14 +648,14 @@ void BrowserWindow::restore_tabs(Vector<RestoredSessionTab> const& tabs, i64 act
 
 SessionStore& BrowserWindow::session() const
 {
-    return Application::session_store(m_is_private);
+    return profile_context().session_store(m_is_private);
 }
 
 Optional<WebView::HistoryEntry> BrowserWindow::history_entry_for_url(URL::URL const& url) const
 {
     if (m_is_private == WebView::IsPrivate::Yes)
         return {};
-    return Application::history_store().entry_for_url(url);
+    return profile_context().history_store().entry_for_url(url);
 }
 
 Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int index, bool defer)
@@ -675,7 +669,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
             .title = entry.has_value() && entry->title.has_value() ? qstring_from_ak_string(*entry->title) : qstring_from_ak_string(restored.url.serialize()),
             .favicon = entry.has_value() && entry->favicon_png.has_value() ? icon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon {},
         };
-        auto* tab = new Tab(this, AK::move(deferred_tab));
+        auto* tab = new Tab(profile_context(), this, AK::move(deferred_tab));
         tab->set_pinned(restored.pinned);
         m_tabs_container->insert_tab(index, tab, tab->title());
         initialize_tab(tab);
@@ -683,7 +677,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
         return *tab;
     }
 
-    auto* tab = new Tab(this);
+    auto* tab = new Tab(profile_context(), this);
     // The tab already has a row, so initialize_tab() doesn't register a new one.
     tab->set_session_tab_id(restored.tab_id);
     tab->set_pinned(restored.pinned);
@@ -705,7 +699,7 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional
     if (!hub_view_id.has_value())
         return create_new_tab(activate_tab, TabLocation::end());
 
-    auto* tab = new Tab(this, hub_view_id);
+    auto* tab = new Tab(profile_context(), this, hub_view_id);
 
     // FIXME: Merge with other overload
     if (m_current_tab == nullptr) {
@@ -725,12 +719,12 @@ FullscreenMode& BrowserWindow::fullscreen_mode()
     return *m_fullscreen_mode;
 }
 
-bool BrowserWindow::uses_client_side_decorations()
+bool BrowserWindow::uses_client_side_decorations() const
 {
-    return !use_native_macos_window_controls() && Application::settings().config_variable_as_bool(WebView::ConfigVariableID::UseClientSideWindowDecorations);
+    return !use_native_macos_window_controls() && profile_context().settings().config_variable_as_bool(WebView::ConfigVariableID::UseClientSideWindowDecorations);
 }
 
-bool BrowserWindow::has_chrome_in_titlebar()
+bool BrowserWindow::has_chrome_in_titlebar() const
 {
     return use_native_macos_window_controls() || uses_client_side_decorations();
 }
@@ -739,7 +733,7 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocat
 {
     cancel_window_close_preflight();
 
-    auto* tab = new Tab(this);
+    auto* tab = new Tab(profile_context(), this);
 
     if (m_current_tab == nullptr) {
         set_current_tab(tab);
@@ -833,14 +827,14 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
 
     tab->view().on_open_new_view = [this, tab](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
         if (hints.popup) {
-            auto cascaded_configuration = Application::the().configuration_for_new_window();
+            auto cascaded_configuration = Application::the().configuration_for_new_window(profile_context());
             WindowConfiguration configuration {
                 .x = hints.screen_x.has_value() ? hints.screen_x : cascaded_configuration.x,
                 .y = hints.screen_y.has_value() ? hints.screen_y : cascaded_configuration.y,
                 .width = hints.width,
                 .height = hints.height,
             };
-            Application::the().new_window({}, configuration, IsPopupWindow::Yes, m_is_private, hub_view_id);
+            Application::the().new_window(profile_context(), {}, configuration, IsPopupWindow::Yes, m_is_private, hub_view_id);
             return;
         }
         create_new_tab(activate_tab, hub_view_id, tab);
@@ -910,7 +904,7 @@ void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, 
         return;
     }
 
-    if (is_private() != target_window.is_private())
+    if (&profile_context() != &target_window.profile_context() || is_private() != target_window.is_private())
         return;
 
     cancel_window_close_preflight();
@@ -926,8 +920,12 @@ void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, 
     target_window.adopt_tab(*tab, target_index);
     sync_session_tab_order();
 
-    if (m_tabs_container->count() == 0)
-        close();
+    if (m_tabs_container->count() == 0) {
+        if (m_profile_window.workspace_count() > 1)
+            close_workspace();
+        else
+            close();
+    }
 }
 
 BrowserWindow& BrowserWindow::detach_tab_to_new_window(int index, QPoint global_position, DetachedWindowFollowsPointer follows_pointer)
@@ -944,7 +942,7 @@ BrowserWindow& BrowserWindow::detach_tab_to_new_window(int index, QPoint global_
         .maximized = follows_pointer == DetachedWindowFollowsPointer::No && isMaximized(),
     };
 
-    auto& window = Application::the().new_window({}, configuration, IsPopupWindow::No, m_is_private, {}, ShowWindow::No);
+    auto& window = Application::the().new_window(profile_context(), {}, configuration, IsPopupWindow::No, m_is_private, {}, ShowWindow::No);
     move_tab_to_window(index, window, 0);
 
     if (configuration.maximized == true)
@@ -1030,7 +1028,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 {
     cancel_window_close_preflight();
 
-    if (m_tabs_container->count() == 1 && RemoteDownloads::the().has_active_downloads() && visible_browser_window_count() <= 1) {
+    if (m_tabs_container->count() == 1 && profile_context().downloads().has_active_downloads() && visible_browser_window_count() <= 1) {
         if (!Application::the().confirm_stop_active_downloads(this))
             return false;
     }
@@ -1049,8 +1047,12 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     Application::the().update_reopen_recently_closed_actions();
     tab->deleteLater();
 
-    if (m_tabs_container->count() == 0)
-        close();
+    if (m_tabs_container->count() == 0) {
+        if (m_profile_window.workspace_count() > 1)
+            close_workspace();
+        else
+            close();
+    }
 
     return true;
 }
@@ -1301,7 +1303,7 @@ void BrowserWindow::create_menu_bar_window_controls()
 
 void BrowserWindow::update_menu_bar_visibility()
 {
-    auto show_menu_bar = show_menu_bar_option_available() && Application::settings().appearance().show_menu_bar;
+    auto show_menu_bar = show_menu_bar_option_available() && profile_context().settings().appearance().show_menu_bar;
     menuBar()->setVisible(show_menu_bar);
 
     if (m_menu_bar_window_controls)
@@ -1571,7 +1573,7 @@ bool BrowserWindow::event(QEvent* event)
 bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
 {
     auto* widget = as_if<QWidget>(object);
-    if (!widget || widget->window() != this)
+    if (!widget || browser_window_for_widget(widget) != this)
         return QMainWindow::eventFilter(object, event);
     if (!has_chrome_in_titlebar())
         return QMainWindow::eventFilter(object, event);
@@ -1826,8 +1828,8 @@ void BrowserWindow::changeEvent(QEvent* event)
 
 void BrowserWindow::appearance_changed()
 {
-    SystemAppearance::the().apply_interface_theme(Application::settings().appearance().interface_theme);
-    SystemAppearance::the().apply_color_theme(Application::settings().appearance().color_theme);
+    SystemAppearance::the().apply_interface_theme(profile_context().settings().appearance().interface_theme);
+    SystemAppearance::the().apply_color_theme(profile_context().settings().appearance().color_theme);
     update_menu_bar_visibility();
 
     m_tabs_container->update_bookmarks_bar_visibility();
@@ -1905,7 +1907,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             return;
         }
 
-        if (RemoteDownloads::the().has_active_downloads()) {
+        if (profile_context().downloads().has_active_downloads()) {
             if (visible_browser_window_count() <= 1) {
                 if (!Application::the().confirm_stop_active_downloads(this)) {
                     event->ignore();
@@ -1932,7 +1934,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
 
     if (m_is_private == WebView::IsPrivate::No) {
         if (m_is_popup_window == IsPopupWindow::No) {
-            Application::settings().set_window_settings({
+            profile_context().settings().set_window_settings({
                 .position = Gfx::IntPoint { pos().x(), pos().y() },
                 .size = Gfx::IntSize { width(), height() },
                 .maximized = isMaximized(),
@@ -2098,7 +2100,7 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
             }
             QTimer::singleShot(0, weak_this, [weak_this] {
                 if (weak_this && weak_this->m_window_close_approved)
-                    weak_this->close();
+                    weak_this->close_workspace();
             });
         },
         [weak_this] {

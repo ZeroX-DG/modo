@@ -1,8 +1,160 @@
 diff --git a/ladybird/UI/Qt/Tab.cpp b/ladybird/UI/Qt/Tab.cpp
-index d450a9492d5..25e8612dca8 100644
+index d450a9492d5..fdab5de6665 100644
 --- a/ladybird/UI/Qt/Tab.cpp
 +++ b/ladybird/UI/Qt/Tab.cpp
-@@ -1635,7 +1635,7 @@ void Tab::position_private_session_popover()
+@@ -174,18 +174,20 @@ private:
+     QLabel* m_level { nullptr };
+ };
+ 
+-Tab::Tab(BrowserWindow* window, Optional<u64> hub_view_id)
++Tab::Tab(ProfileContext& profile, BrowserWindow* window, Optional<u64> hub_view_id)
+     : QWidget(window)
+-    , WebView::SettingsObserver(Application::settings())
++    , WebView::SettingsObserver(profile.settings())
++    , m_profile(profile)
+     , m_window(window)
+ {
+     create_tab_shell();
+     initialize(hub_view_id);
+ }
+ 
+-Tab::Tab(BrowserWindow* window, DeferredTab deferred_tab)
++Tab::Tab(ProfileContext& profile, BrowserWindow* window, DeferredTab deferred_tab)
+     : QWidget(window)
+-    , WebView::SettingsObserver(Application::settings())
++    , WebView::SettingsObserver(profile.settings())
++    , m_profile(profile)
+     , m_window(window)
+     , m_title(deferred_tab.title)
+     , m_favicon(favicon_with_rounded_corners(deferred_tab.favicon, TAB_FAVICON_SIZE))
+@@ -217,7 +219,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
+         .is_tab = true,
+     };
+ 
+-    m_view = new WebContentView(this, hub_view_id, AK::move(view_initial_state));
++    m_view = new WebContentView(m_profile, this, hub_view_id, AK::move(view_initial_state));
+     // The window reports its geometry to its tabs as it is moved and resized, so a tab opened later has to be told
+     // where the window stands now.
+     m_view->set_window_position({ m_window->x(), m_window->y() });
+@@ -229,7 +231,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
+     m_find_in_page->setVisible(false);
+ 
+     // The window's toolbar holds the address field while it shows this tab.
+-    m_location_edit = new LocationEdit(this, m_window->is_private());
++    m_location_edit = new LocationEdit(m_profile, this, m_window->is_private());
+     m_location_edit->hide();
+     m_location_edit->installEventFilter(this);
+ 
+@@ -875,7 +877,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
+ 
+ void Tab::create_tab_context_menu()
+ {
+-    auto& application = ApplicationActions::the();
++    auto& application = m_profile.actions();
+ 
+     auto* duplicate_tab_action = new QAction("&Duplicate Tab", this);
+     QObject::connect(duplicate_tab_action, &QAction::triggered, this, [this]() {
+@@ -892,7 +894,7 @@ void Tab::create_tab_context_menu()
+ 
+     auto* new_tab_to_the_right_action = new QAction("New Tab to the &Right", this);
+     QObject::connect(new_tab_to_the_right_action, &QAction::triggered, this, [this]() {
+-        m_window->new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this));
++        m_window->new_tab_from_url(profile_context().settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this));
+     });
+ 
+     auto* mute_tab_action = new QAction("&Mute Tab", this);
+@@ -960,7 +962,13 @@ void Tab::create_tab_context_menu()
+     m_context_menu->addAction(close_other_tabs_action);
+     m_context_menu->addAction(close_tabs_to_right_action);
+     m_context_menu->addSeparator();
+-    m_context_menu->addAction(Application::the().reopen_recently_closed_tab_action());
++    auto* reopen_closed_tab_action = m_context_menu->addAction("Reopen Closed Tab");
++    QObject::connect(reopen_closed_tab_action, &QAction::triggered, this, [this] {
++        Application::the().reopen_recently_closed_tab(m_window);
++    });
++    QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, reopen_closed_tab_action] {
++        reopen_closed_tab_action->setEnabled(m_profile.session_store(m_window->is_private()).has_closed_units());
++    });
+ 
+     QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, mute_tab_action, move_to_new_window_action]() {
+         // NB: A tab that hasn't loaded has no page to mute yet.
+@@ -1051,6 +1059,7 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
+ 
+ void Tab::set_window(BrowserWindow& window)
+ {
++    VERIFY(&window.profile_context() == &m_profile);
+     if (&window == m_window)
+         return;
+ 
+@@ -1121,7 +1130,7 @@ QString Tab::title() const
+     // A blank page is what a new tab shows, so it is called a new tab.
+     if (!m_fixed_title.has_value() && is_loaded() && view().url() == URL::about_blank() && (title.isEmpty() || title == QStringLiteral("about:blank")))
+         title = "New Tab";
+-    if (!is_loaded() || !Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowWebContentProcessIDInTabTitle))
++    if (!is_loaded() || !profile_context().settings().config_variable_as_bool(WebView::ConfigVariableID::ShowWebContentProcessIDInTabTitle))
+         return title;
+ 
+     return QString("%1 [%2]").arg(title).arg(view().web_content_pid());
+@@ -1477,7 +1486,7 @@ void Tab::show_zoom_popover()
+ 
+ void Tab::show_bookmark_popover()
+ {
+-    auto& store = Application::bookmark_store();
++    auto& store = profile_context().bookmark_store();
+     auto just_added = BookmarkPopover::JustAdded::No;
+     auto bookmark = store.find_bookmark_by_url(view().url());
+     if (!bookmark.has_value()) {
+@@ -1494,7 +1503,7 @@ void Tab::show_bookmark_popover()
+         return;
+ 
+     if (!m_bookmark_popover) {
+-        m_bookmark_popover = new BookmarkPopover(this);
++        m_bookmark_popover = new BookmarkPopover(m_profile, this);
+         m_bookmark_popover->on_remove = [this](Function<void()> const& remove) {
+             m_location_edit->animate_trailing_action_change(LocationEdit::TrailingActionMotion::Fade, remove);
+         };
+@@ -1534,21 +1543,22 @@ void Tab::show_site_settings_popover()
+     auto origin = view().permission_origin();
+ 
+     if (!m_site_settings_popover) {
+-        m_site_settings_popover = new SiteSettingsPopover(this, Application::settings());
++        m_site_settings_popover = new SiteSettingsPopover(this, profile_context().settings());
+         m_location_edit->follow_site_settings_popover(*m_site_settings_popover);
+         m_site_settings_popover->on_content_blocking_toggle = [this](bool enabled) {
+             auto snapshot = view().content_blocking_snapshot();
+             if (!snapshot.site.has_value() || !snapshot.can_toggle())
+                 return;
+-            if (Application::settings().set_content_blocker_enabled_for_site(*snapshot.site, enabled).is_error())
++            if (profile_context().settings().set_content_blocker_enabled_for_site(*snapshot.site, enabled).is_error())
+                 return;
+             view().reload();
+         };
+         m_site_settings_popover->on_open_all_site_settings = [this] {
+             m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#permissions"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+         };
+-        m_site_settings_popover->on_report_broken_site = [] {
+-            ApplicationActions::the().report_website_issue_action().activate();
++        m_site_settings_popover->on_report_broken_site = [this] {
++            if (is_loaded())
++                view().report_website_issue();
+         };
+         m_site_settings_popover->on_open_filter_lists = [this] {
+             m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#blocking"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+@@ -1614,10 +1624,10 @@ void Tab::show_private_session_popover()
+ 
+     if (!m_private_session_popover) {
+         m_private_session_popover = new MessagePopover(this, PRIVATE_SESSION_POPOVER_WIDTH, "Start a fresh private session?",
+-            "This closes all private windows and deletes history and other site data from the current private browsing session.",
++            "This closes this profile’s private windows and deletes history and other site data from their private browsing session.",
+             "Cancel", "Start fresh session");
+-        m_private_session_popover->on_accept = [] {
+-            Application::the().restart_private_browsing_session();
++        m_private_session_popover->on_accept = [this] {
++            Application::the().restart_private_browsing_session(m_profile);
+         };
+     }
+ 
+@@ -1635,7 +1645,7 @@ void Tab::position_private_session_popover()
  
      m_private_session_popover->adjustSize();
  
