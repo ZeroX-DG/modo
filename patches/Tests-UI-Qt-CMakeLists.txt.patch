@@ -1,0 +1,12 @@
+diff --git a/ladybird/Tests/UI/Qt/CMakeLists.txt b/ladybird/Tests/UI/Qt/CMakeLists.txt
+index 0bfb6313da2..59f630e5259 100644
+--- a/ladybird/Tests/UI/Qt/CMakeLists.txt
++++ b/ladybird/Tests/UI/Qt/CMakeLists.txt
+@@ -27,6 +27,7 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
+ )
+ 
+ set(TEST_SOURCES
++    "${LADYBIRD_SOURCE_DIR}/../tests/ProfileManager.cpp"
+     TestBackingStoreRelease.cpp
+     TestChromeIcons.cpp
+     TestDownloadPresentation.cpp

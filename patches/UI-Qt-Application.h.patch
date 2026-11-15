@@ -1,22 +1,80 @@
 diff --git a/ladybird/UI/Qt/Application.h b/ladybird/UI/Qt/Application.h
-index 28e388bc7f1..aab0c2d0f94 100644
+index 28e388bc7f1..df202152967 100644
 --- a/ladybird/UI/Qt/Application.h
 +++ b/ladybird/UI/Qt/Application.h
-@@ -74,6 +74,8 @@ public:
+@@ -19,6 +19,7 @@
+ #include <LibWebView/BrowsingSession.h>
+ #include <LibWebView/CrashReportOutbox.h>
+ #include <LibWebView/ProcessSnapshot.h>
++#include <UI/ProfileManager.h>
+ #include <UI/Qt/ApplicationActions.h>
+ #include <UI/Qt/BrowserWindow.h>
+ #include <UI/Qt/HubConnection.h>
+@@ -74,6 +75,12 @@ public:
  
      static ErrorOr<NonnullOwnPtr<Application>> create(Main::Arguments const&);
      static Application& the() { return *s_the; }
-+    ByteString const& current_profile_identifier() const { return m_current_profile_identifier; }
-+    ByteString const& current_profile_identity() const { return m_current_profile_identity; }
++    ProfileManager& profiles() { return m_profiles; }
++    ProfileManager const& profiles() const { return m_profiles; }
++    // Legacy access remains bound to the startup profile until tabs carry explicit contexts.
++    ProfileContext& profile_context() const { return m_profiles.initial_profile(); }
++    ByteString const& current_profile_identifier() const { return profile_context().identifier(); }
++    ByteString const& current_profile_identity() const { return profile_context().identity(); }
  #ifdef LADYBIRD_HUB_IN_OWN_PROCESS
      static ErrorOr<ByteString> hub_executable_path();
      static WebView::BrowserOptions const& browser_options() { return s_the->m_browser_options; }
-@@ -298,6 +300,8 @@ private:
-     static Application* s_the;
+@@ -89,24 +96,24 @@ public:
  
-     String m_command_line;
-+    ByteString m_current_profile_identifier;
-+    ByteString m_current_profile_identity;
+     Function<void(Vector<URL::URL> const&)> on_new_tab;
+     Function<void(Vector<URL::URL> const&)> on_new_window;
+-    static WebView::Settings& settings() { return *s_the->m_settings; }
+-    static Bookmarks& bookmarks() { return *s_the->m_bookmarks; }
+-    static BookmarkStore& bookmark_store() { return *s_the->m_bookmark_store; }
++    static WebView::Settings& settings() { return s_the->profile_context().settings(); }
++    static Bookmarks& bookmarks() { return s_the->profile_context().bookmarks(); }
++    static BookmarkStore& bookmark_store() { return s_the->profile_context().bookmark_store(); }
  
- #ifdef LADYBIRD_HUB_IN_OWN_PROCESS
-     ErrorOr<void> connect_to_hub(Main::Arguments const&);
+     // The windows and tabs of each kind of window, which this run keeps for the next one unless they are private.
+     static SessionStore& session_store(WebView::IsPrivate);
+ 
+     // Browsing history and the favicons it, the bookmarks and the open tabs show. Private windows keep no history.
+-    static WebView::HistoryStore& history_store() { return *s_the->m_history_store; }
++    static WebView::HistoryStore& history_store() { return s_the->profile_context().history_store(); }
+     static WebView::FaviconStore& favicon_store(WebView::IsPrivate);
+     void remove_unreferenced_favicons(HashTable<String> referenced_hashes);
+ 
+     // The location bars make their suggestions from the history, and from the search engine through the Hub.
+-    virtual WebView::AutocompleteService& autocomplete_service() override { return *m_autocomplete_service; }
+-    virtual WebView::Settings& autocomplete_settings() override { return *m_settings; }
++    virtual WebView::AutocompleteService& autocomplete_service() override { return profile_context().autocomplete_service(); }
++    virtual WebView::Settings& autocomplete_settings() override { return profile_context().settings(); }
+     virtual Function<void()> fetch_remote_suggestions(WebView::SearchEngine const&, String const& query, WebView::IsPrivate, Function<void(RemoteResponse)>) override;
+ 
+-    static WebUIPages& web_ui_pages() { return *s_the->m_web_ui_pages; }
++    static WebUIPages& web_ui_pages() { return s_the->profile_context().web_ui_pages(); }
+     String const& command_line() const { return m_command_line; }
+ 
+     virtual ~Application() override;
+@@ -324,21 +331,9 @@ private:
+     OwnPtr<WebView::Translator> m_translator;
+     OwnPtr<WebView::SpellChecker> m_spell_checker;
+     OwnPtr<WebView::MicrophoneAuthorizer> m_microphone_authorizer;
+-    OwnPtr<WebView::Settings> m_settings;
+-    OwnPtr<SessionStore> m_session_store;
+-    OwnPtr<SessionStore> m_private_session_store;
+-    OwnPtr<WebView::FaviconStore> m_favicon_store;
+-    OwnPtr<WebView::FaviconStore> m_private_favicon_store;
+-    OwnPtr<BookmarkStore> m_bookmark_store;
+-    OwnPtr<WebView::HistoryStore> m_history_store;
+-    OwnPtr<WebView::AutocompleteService> m_autocomplete_service;
+-    bool m_should_remove_unreferenced_favicons { false };
+     Vector<int> m_session_signal_handlers;
+-    OwnPtr<Bookmarks> m_bookmarks;
+-    // NB: Declared after the stores and the bookmarks, so the pages that show them are gone first.
+-    OwnPtr<WebUIPages> m_web_ui_pages;
++    ProfileManager m_profiles;
+     OwnPtr<ApplicationActions> m_application_actions;
+-    RefPtr<HubConnection> m_hub_connection;
+     OwnPtr<QApplication> m_application;
+     HashMap<u64, NonnullOwnPtr<WebView::PictureInPictureWindow>> m_picture_in_picture_windows;
+     OwnPtr<WebView::NotificationBackend> m_notification_backend;
