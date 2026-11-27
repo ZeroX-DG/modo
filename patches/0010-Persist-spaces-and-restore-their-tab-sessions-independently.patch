@@ -1,0 +1,741 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 12:34:47 +1300
+Subject: [PATCH] Persist spaces and restore their tab sessions independently
+
+---
+ .../Qt/TestSessionHistorySnapshotStorage.cpp  |   6 +-
+ Tests/UI/Qt/TestSessionStore.cpp              |  74 ++++++-
+ UI/Qt/Application.cpp                         | 119 ++++++++---
+ UI/Qt/Application.h                           |   7 +-
+ UI/Qt/SessionStore.cpp                        | 193 +++++++++++++++++-
+ UI/Qt/SessionStore.h                          |  29 ++-
+ UI/Qt/main.cpp                                |   2 +-
+ 7 files changed, 382 insertions(+), 48 deletions(-)
+
+diff --git a/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp b/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp
+index d2c8e628ed8..9f5c3a59d32 100644
+--- a/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp
++++ b/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp
+@@ -594,6 +594,7 @@ TEST_CASE(snapshot_entries_saved_before_the_user_agent_initiated_column_load_as_
+ 
+     // Take the database back to the baseline schema, keeping the entry's row.
+     TRY_OR_FAIL(database->execute_raw(R"#(
++        DROP TABLE Spaces;
+         ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;
+         DROP TABLE SessionUpgradeInsecureNavigations;
+         ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;
+@@ -615,7 +616,7 @@ TEST_CASE(snapshot_entries_saved_before_the_user_agent_initiated_column_load_as_
+     )#"sv));
+ 
+     auto migrated_statements = prepare_snapshot_tables(*database);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 13u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+ 
+     auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, migrated_statements, 42, 0));
+     EXPECT_EQ(loaded.entries.size(), 1uz);
+@@ -644,6 +645,7 @@ TEST_CASE(snapshot_policy_containers_saved_before_the_insecure_requests_policy_l
+ 
+     // Take the database back to the schema before the insecure requests policy, keeping the container's row.
+     TRY_OR_FAIL(database->execute_raw(R"#(
++        DROP TABLE Spaces;
+         ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;
+         DROP TABLE SessionUpgradeInsecureNavigations;
+         ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;
+@@ -652,7 +654,7 @@ TEST_CASE(snapshot_policy_containers_saved_before_the_insecure_requests_policy_l
+     )#"sv));
+ 
+     auto migrated_statements = prepare_snapshot_tables(*database);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 13u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+ 
+     auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, migrated_statements, 27, 0));
+     auto const* container = loaded.entries[0].document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>();
+diff --git a/Tests/UI/Qt/TestSessionStore.cpp b/Tests/UI/Qt/TestSessionStore.cpp
+index 66a755a0ed2..5136cfcb3f2 100644
+--- a/Tests/UI/Qt/TestSessionStore.cpp
++++ b/Tests/UI/Qt/TestSessionStore.cpp
+@@ -79,6 +79,7 @@ static SessionTabId open_tab(SessionStore& store, SessionWindowId window, String
+ // Takes the schema back to SESSIONS_SCHEMA_DOCUMENT_POLICY_VERSION, so every migration after it runs again.
+ static void rewind_sessions_schema_to_version_4(Database::Database& database)
+ {
++    MUST(database.execute_raw("DROP TABLE Spaces;"sv));
+     MUST(database.execute_raw("ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;"sv));
+     MUST(database.execute_raw("DROP TABLE SessionUpgradeInsecureNavigations;"sv));
+     MUST(database.execute_raw("ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;"sv));
+@@ -108,10 +109,10 @@ TEST_CASE(fresh_database_migrates_to_the_latest_schema)
+     auto database = TRY_OR_FAIL(Database::Database::create_memory_backed({ .foreign_keys = Database::Database::ForeignKeys::Yes }));
+     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+ 
+-    for (auto table : { "Sessions"sv, "SessionTabs"sv, "SessionUsedSteps"sv, "SessionHistories"sv, "SessionNestedHistories"sv, "SessionEntries"sv, "SessionUpgradeInsecureNavigations"sv })
++    for (auto table : { "Sessions"sv, "SessionTabs"sv, "SessionUsedSteps"sv, "SessionHistories"sv, "SessionNestedHistories"sv, "SessionEntries"sv, "SessionUpgradeInsecureNavigations"sv, "Spaces"sv })
+         EXPECT(TRY_OR_FAIL(database->table_exists(table)));
+ 
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 13u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+ }
+ 
+ TEST_CASE(deleting_a_session_cascades_through_its_tabs)
+@@ -158,7 +159,7 @@ TEST_CASE(version_4_database_migrates_to_the_latest_schema)
+     rewind_sessions_schema_to_version_4(*database);
+ 
+     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 13u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+     EXPECT(TRY_OR_FAIL(database->table_exists("SessionUpgradeInsecureNavigations"sv)));
+     EXPECT_EQ(select_i64(*database, "SELECT pinned FROM SessionTabs WHERE id = 2;"_string), 0);
+     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE id = 1 AND width IS NULL;"_string), 1);
+@@ -180,14 +181,79 @@ TEST_CASE(version_12_local_file_roots_migrate_to_held_local_file_content)
+     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN local_file_root_path TEXT;"sv));
+     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN local_file_root_scope INTEGER;"sv));
+     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET local_file_root_path = '/tmp', local_file_root_scope = 0 WHERE url = 'file:///tmp/a.html';"sv));
++    TRY_OR_FAIL(database->execute_raw("DROP TABLE Spaces;"sv));
+     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 12 WHERE store = 'Sessions';"sv));
+ 
+     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 13u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
+     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://b.example/';"_string), 0);
+ }
+ 
++TEST_CASE(legacy_sessions_assign_only_the_most_recent_open_window_to_the_default_space)
++{
++    auto database = create_session_database();
++    SessionWindowId older_window;
++    SessionWindowId recent_window;
++    {
++        auto store = TRY_OR_FAIL(SessionStore::create(*database));
++        recent_window = TRY_OR_FAIL(store->window_opened());
++        older_window = TRY_OR_FAIL(store->window_opened());
++        open_tab(*store, older_window, "https://older.example/"sv);
++        open_tab(*store, recent_window, "https://recent.example/"sv);
++        store->window_activated(recent_window);
++        quit_cleanly(*store, { older_window, recent_window });
++    }
++    TRY_OR_FAIL(database->execute_raw("DROP TABLE Spaces;"sv));
++    TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 13 WHERE store = 'Sessions';"sv));
++    EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
++
++    auto store = TRY_OR_FAIL(SessionStore::create(*database, SessionLaunchPolicy::Everything));
++    TRY_OR_FAIL(store->ensure_default_space("Work"_string));
++    EXPECT_EQ(store->spaces().size(), 1u);
++    EXPECT_EQ(store->spaces().first().name, "Work"_string);
++    EXPECT_EQ(store->spaces().first().window_id, Optional<SessionWindowId> { recent_window });
++    auto restored = store->take_launch_plan();
++    EXPECT_EQ(restored.size(), 2u);
++    EXPECT_EQ(restored[0].window_id, older_window);
++    EXPECT_EQ(restored[0].tabs[0].url, parse_url("https://older.example/"sv));
++    EXPECT_EQ(restored[1].window_id, recent_window);
++    EXPECT_EQ(restored[1].tabs[0].url, parse_url("https://recent.example/"sv));
++}
++
++TEST_CASE(closing_a_spaces_window_keeps_its_session_available_and_pinned_recovery_keeps_its_identity)
++{
++    auto database = create_session_database();
++    auto project = "d3425392-6952-49fa-9b47-d0a851129c55"sv;
++    auto pinned_url = "https://project.example/"sv;
++    {
++        auto store = TRY_OR_FAIL(SessionStore::create(*database));
++        TRY_OR_FAIL(store->create_space(TRY_OR_FAIL(String::from_utf8(project)), "Project"_string));
++        auto window = TRY_OR_FAIL(store->window_opened(project));
++        auto pinned = open_tab(*store, window, pinned_url);
++        TRY_OR_FAIL(store->tab_pinned_changed(pinned, true));
++        open_tab(*store, window, "https://notes.example/"sv);
++        TRY_OR_FAIL(store->window_closing({ .window_id = window, .active_tab_index = 1, .closed_at = UnixDateTime::now() }));
++        auto reopened = store->take_space_session(project);
++        EXPECT(reopened.has_value());
++        EXPECT_EQ(reopened->window_id, window);
++        EXPECT_EQ(reopened->tabs.size(), 2u);
++        EXPECT_EQ(reopened->active_tab_index, 1);
++        EXPECT(!store->take_space_session(project).has_value());
++        EXPECT(store->window_opened(project).is_error());
++        quit_cleanly(*store, { window });
++    }
++
++    auto store = TRY_OR_FAIL(SessionStore::create(*database, SessionLaunchPolicy::PinnedOnly));
++    EXPECT(store->take_launch_plan().is_empty());
++    auto restored = store->take_space_session(project);
++    EXPECT(restored.has_value());
++    EXPECT_EQ(restored->tabs.size(), 1u);
++    EXPECT_EQ(restored->tabs[0].url, parse_url(pinned_url));
++    EXPECT(restored->tabs[0].pinned);
++    EXPECT_EQ(store->spaces().first().window_id, Optional<SessionWindowId> { restored->window_id });
++}
++
+ TEST_CASE(pushed_tab_state_flushes_to_rows)
+ {
+     auto database = create_session_database();
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index cf090c934cd..c54f8b74ae1 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -1620,9 +1620,26 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
+ }
+ 
+ BrowserWindow& Application::new_window(ProfileContext& context, Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation)
++{
++    return create_window(context, initial_urls, configuration, is_popup_window, is_private, hub_view_id, show_window, move(initial_navigation));
++}
++
++BrowserWindow& Application::new_startup_window(Vector<URL::URL> const& urls, WindowConfiguration const& configuration)
++{
++    auto& context = profile_context();
++    auto& session = context.session_store(WebView::IsPrivate::No);
++    auto window_id = session.window_opened(SessionStore::default_space_id);
++    if (window_id.is_error()) {
++        dbgln("Unable to start in the default space: {}", window_id.error());
++        return new_window(context, urls, configuration);
++    }
++    return create_window(context, urls, configuration, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::Yes, {}, SpaceId::default_for(context.identity()), window_id.release_value());
++}
++
++BrowserWindow& Application::create_window(ProfileContext& context, Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Optional<SpaceId> space_id, Optional<SessionWindowId> session_window_id)
+ {
+     auto* frame = new ProfileWindow(is_private == WebView::IsPrivate::Yes);
+-    auto* window = new BrowserWindow(context, *frame, SpaceId::default_for(context.identity()), initial_urls, is_popup_window, is_private, hub_view_id);
++    auto* window = new BrowserWindow(context, *frame, move(space_id), initial_urls, is_popup_window, is_private, hub_view_id, session_window_id);
+     frame->add_workspace(*window);
+ 
+     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == context.settings().new_tab_page_url();
+@@ -1652,9 +1669,9 @@ BrowserWindow& Application::new_window(ProfileContext& context, Vector<URL::URL>
+     return *window;
+ }
+ 
+-BrowserWindow& Application::new_workspace(ProfileWindow& frame, ProfileContext& context, SpaceId space_id, Vector<URL::URL> const& urls, WebView::IsPrivate is_private, Optional<SessionWindowId> restored_window)
++BrowserWindow& Application::new_workspace(ProfileWindow& frame, ProfileContext& context, SpaceId space_id, WebView::IsPrivate is_private, SessionWindowId session_window_id, Vector<URL::URL> const& urls)
+ {
+-    auto* workspace = new BrowserWindow(context, frame, move(space_id), urls, BrowserWindow::IsPopupWindow::No, is_private, {}, restored_window);
++    auto* workspace = new BrowserWindow(context, frame, move(space_id), urls, BrowserWindow::IsPopupWindow::No, is_private, {}, session_window_id);
+     frame.add_workspace(*workspace);
+     QObject::connect(workspace, &QObject::destroyed, m_application.ptr(), [this, workspace] {
+         if (m_active_window == workspace)
+@@ -1668,10 +1685,59 @@ BrowserWindow& Application::new_workspace(ProfileWindow& frame, ProfileContext&
+     return *workspace;
+ }
+ 
+-BrowserWindow& Application::new_space(BrowserWindow& origin)
++static String space_storage_key(SpaceId const& id)
+ {
+-    auto& context = origin.profile_context();
+-    return new_workspace(origin.profile_window(), context, SpaceId::create(context.identity()), { context.settings().new_tab_page_url() }, origin.is_private());
++    return id.uuid.isNull() ? "default"_string : ak_string_from_qstring(id.uuid.toString(QUuid::WithoutBraces));
++}
++
++ErrorOr<SpaceId> Application::create_space(BrowserWindow& origin, String name)
++{
++    auto id = SpaceId::create(origin.profile_context().identity());
++    TRY(origin.session().create_space(space_storage_key(id), move(name)));
++    return id;
++}
++
++ErrorOr<BrowserWindow*> Application::switch_space(BrowserWindow& origin, SpaceId const& space_id)
++{
++    auto* context = m_profiles.find(space_id.profile_identity);
++    if (!context)
++        return Error::from_string_literal("The space's profile is unavailable");
++
++    auto& frame = origin.profile_window();
++    if (frame.is_closing())
++        return Error::from_string_literal("The current window is closing");
++    if (auto* workspace = frame.workspace_for(space_id)) {
++        frame.activate_workspace(*workspace);
++        return workspace;
++    }
++
++    // A space has one live workspace per privacy mode. Other native windows may
++    // already be displaying it when the switch is requested.
++    auto is_private = origin.is_private();
++    for (auto* widget : QApplication::topLevelWidgets()) {
++        auto* other_frame = dynamic_cast<ProfileWindow*>(widget);
++        if (!other_frame || other_frame == &frame || other_frame->is_closing())
++            continue;
++        auto* workspace = other_frame->workspace_for(space_id);
++        if (workspace && workspace->is_private() == is_private && !workspace->is_window_close_approved()) {
++            workspace->bring_to_front();
++            return workspace;
++        }
++    }
++
++    auto& session = context->session_store(is_private);
++    if (space_id.uuid.isNull())
++        TRY(session.ensure_default_space(String::from_utf8_with_replacement_character(context->identifier())));
++    auto key = space_storage_key(space_id);
++    auto restored = session.take_space_session(key.bytes_as_string_view());
++    auto window_id = restored.has_value() ? restored->window_id : TRY(session.window_opened(key.bytes_as_string_view()));
++    Vector<URL::URL> urls;
++    if (!restored.has_value() || restored->tabs.is_empty())
++        urls.append(context->settings().new_tab_page_url());
++    auto& workspace = new_workspace(frame, *context, space_id, is_private, window_id, urls);
++    if (restored.has_value())
++        workspace.restore_tabs(restored->tabs, restored->active_tab_index);
++    return &workspace;
+ }
+ 
+ ErrorOr<void> Application::switch_profile(BrowserWindow& origin, ByteString const& name, ByteString const& identity)
+@@ -1687,31 +1753,7 @@ ErrorOr<void> Application::switch_profile(BrowserWindow& origin, ByteString cons
+         return Error::from_string_literal("Switching profiles requires the separate Hub process build");
+ #endif
+     }
+-    auto& frame = origin.profile_window();
+-    auto default_space = SpaceId::default_for(context->identity());
+-    if (frame.switch_space(default_space))
+-        return {};
+-
+-    auto is_private = origin.is_private();
+-    auto& session = context->session_store(is_private);
+-    auto plan = is_private == WebView::IsPrivate::No ? session.take_launch_plan() : Vector<RestoredSessionWindow> {};
+-    if (plan.is_empty()) {
+-        new_workspace(frame, *context, move(default_space), { context->settings().new_tab_page_url() }, is_private);
+-    } else {
+-        auto& workspace = new_workspace(frame, *context, move(default_space), {}, is_private, plan.first().window_id);
+-        Vector<RestoredSessionTab> tabs;
+-        for (auto const& restored : plan) {
+-            for (auto const& tab : restored.tabs) {
+-                if (restored.window_id != plan.first().window_id)
+-                    session.tab_moved({ .tab_id = tab.tab_id, .new_window_id = plan.first().window_id, .ordinal = static_cast<i64>(tabs.size()) });
+-                tabs.append(tab);
+-            }
+-            if (restored.window_id != plan.first().window_id)
+-                TRY(session.window_closing({ .window_id = restored.window_id, .active_tab_index = 0, .closed_at = UnixDateTime::now() }));
+-        }
+-        workspace.restore_tabs(tabs, plan.first().active_tab_index);
+-    }
+-    report_active_view();
++    TRY(switch_space(origin, SpaceId::default_for(context->identity())));
+     return {};
+ }
+ 
+@@ -1762,7 +1804,9 @@ void Application::create_session_store(ProfileContext& context, ByteString const
+         auto session_database = TRY(Database::Database::create(data_directory, "Sessions"sv, { .foreign_keys = Database::Database::ForeignKeys::Yes }));
+         if (TRY(SessionStore::migrate_schema(session_database)) != Database::MigrationOutcome::Success)
+             return Error::from_string_literal("Sessions database was created by a newer Ladybird version");
+-        return SessionStore::create(session_database, (context.settings().restore_previous_session() ? SessionLaunchPolicy::Everything : SessionLaunchPolicy::PinnedOnly));
++        auto store = TRY(SessionStore::create(session_database, (context.settings().restore_previous_session() ? SessionLaunchPolicy::Everything : SessionLaunchPolicy::PinnedOnly)));
++        TRY(store->ensure_default_space(String::from_utf8_with_replacement_character(context.identifier())));
++        return store;
+     }();
+     if (session_store.is_error()) {
+         dbgln("Sessions will not be persisted this session: {}", session_store.error());
+@@ -1771,6 +1815,9 @@ void Application::create_session_store(ProfileContext& context, ByteString const
+         context.m_session_store = session_store.release_value();
+     }
+ 
++    if (!context.m_session_store->is_persistent())
++        MUST(context.m_session_store->ensure_default_space(String::from_utf8_with_replacement_character(context.identifier())));
++
+     context.m_session_store->on_closed_units_changed = [this] {
+         on_recently_closed_entries_changed();
+     };
+@@ -1919,7 +1966,8 @@ static WindowConfiguration window_configuration_for(SessionWindowGeometry const&
+ 
+ BrowserWindow* Application::restore_previous_session(WindowConfiguration const& frontmost_window_configuration)
+ {
+-    auto plan = session_store(WebView::IsPrivate::No).take_launch_plan();
++    auto& session = session_store(WebView::IsPrivate::No);
++    auto plan = session.take_launch_plan();
+ 
+     BrowserWindow* frontmost_window = nullptr;
+     for (size_t i = 0; i < plan.size(); ++i) {
+@@ -1931,7 +1979,10 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const&
+ 
+         auto* frame = new ProfileWindow;
+         auto& context = profile_context();
+-        auto* window = new BrowserWindow(context, *frame, SpaceId::default_for(context.identity()), {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id);
++        Optional<SpaceId> space_id;
++        if (session.space_for_window(restored.window_id))
++            space_id = SpaceId::default_for(context.identity());
++        auto* window = new BrowserWindow(context, *frame, move(space_id), {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id);
+         frame->add_workspace(*window);
+         window->restore_tabs(restored.tabs, restored.active_tab_index);
+         present_window(*window, configuration, ShowWindow::Yes);
+diff --git a/UI/Qt/Application.h b/UI/Qt/Application.h
+index f869986e77e..b3dc3aa81b4 100644
+--- a/UI/Qt/Application.h
++++ b/UI/Qt/Application.h
+@@ -140,7 +140,9 @@ public:
+     // A page's initial navigation, when there is one, starts in place of the first initial URL.
+     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+     BrowserWindow& new_window(ProfileContext&, Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+-    BrowserWindow& new_space(BrowserWindow& origin);
++    BrowserWindow& new_startup_window(Vector<URL::URL> const&, WindowConfiguration const&);
++    ErrorOr<SpaceId> create_space(BrowserWindow& origin, String name);
++    ErrorOr<BrowserWindow*> switch_space(BrowserWindow& origin, SpaceId const&);
+     ErrorOr<void> switch_profile(BrowserWindow&, ByteString const& name, ByteString const& identity);
+     WindowConfiguration configuration_for_new_window() const;
+     WindowConfiguration configuration_for_new_window(ProfileContext&) const;
+@@ -246,7 +248,8 @@ public:
+     virtual bool supports_private_browsing_windows() const override { return true; }
+ 
+ private:
+-    BrowserWindow& new_workspace(ProfileWindow&, ProfileContext&, SpaceId, Vector<URL::URL> const&, WebView::IsPrivate, Optional<SessionWindowId> restored_window = {});
++    BrowserWindow& create_window(ProfileContext&, Vector<URL::URL> const&, WindowConfiguration const&, BrowserWindow::IsPopupWindow, WebView::IsPrivate, Optional<u64> hub_view_id, ShowWindow, Optional<Web::HTML::PreparedNavigationDescriptor>, Optional<SpaceId> = {}, Optional<SessionWindowId> = {});
++    BrowserWindow& new_workspace(ProfileWindow&, ProfileContext&, SpaceId, WebView::IsPrivate, SessionWindowId, Vector<URL::URL> const&);
+     void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow);
+     explicit Application();
+ 
+diff --git a/UI/Qt/SessionStore.cpp b/UI/Qt/SessionStore.cpp
+index c7490907d9b..458257ff23b 100644
+--- a/UI/Qt/SessionStore.cpp
++++ b/UI/Qt/SessionStore.cpp
+@@ -31,6 +31,8 @@ static constexpr u32 SESSIONS_SCHEMA_RESTART_VERSION = 10u;
+ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_VERSION = 11u;
+ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_ROOTS_VERSION = 12u;
+ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_AGAIN_VERSION = 13u;
++static constexpr u32 SESSIONS_SCHEMA_SPACES_VERSION = 14u;
++static constexpr size_t MAX_SPACE_NAME_BYTES = 1024;
+ 
+ // After this many unclean exits in a row, launch restore stops, so a session that crashes the browser doesn't restore
+ // into the same crash every time.
+@@ -324,6 +326,27 @@ ErrorOr<Database::MigrationOutcome> SessionStore::PersistedStorage::migrate_sche
+                 ALTER TABLE SessionEntries DROP COLUMN local_file_root_path;
+             )#"sv,
+         },
++        {
++            .version = SESSIONS_SCHEMA_SPACES_VERSION,
++            .sql = R"#(
++                CREATE TABLE Spaces (
++                    id TEXT PRIMARY KEY NOT NULL,
++                    name TEXT NOT NULL,
++                    sort_order INTEGER NOT NULL,
++                    window_id INTEGER UNIQUE REFERENCES Sessions(id) ON DELETE SET NULL
++                );
++
++                -- One legacy window becomes the default space. Closed windows count only when
++                -- the previous run marked them for launch restore.
++                INSERT INTO Spaces (id, name, sort_order, window_id)
++                SELECT 'default', '', 0, id
++                FROM Sessions
++                WHERE (kind = 0 OR (kind = 2 AND restore_at_launch != 0))
++                    AND EXISTS (SELECT 1 FROM SessionTabs WHERE session_id = Sessions.id)
++                ORDER BY kind, activation_sequence DESC, id DESC
++                LIMIT 1;
++            )#"sv,
++        },
+     });
+ 
+     return database.migrate("Sessions"sv, migrations, mode);
+@@ -373,6 +396,11 @@ ErrorOr<SessionStore::PersistedStorage> SessionStore::PersistedStorage::create(D
+     statements.delete_empty_sessions = TRY(database.prepare_statement("DELETE FROM Sessions WHERE NOT EXISTS (SELECT 1 FROM SessionTabs WHERE session_id = Sessions.id);"sv));
+     statements.select_lifecycle = TRY(database.prepare_statement("SELECT clean_exit, consecutive_unclean_exits, restart FROM SessionLifecycle WHERE id = 1;"sv));
+     statements.write_lifecycle = TRY(database.prepare_statement("INSERT INTO SessionLifecycle (id, clean_exit, consecutive_unclean_exits, restart) VALUES (1, :clean_exit, :consecutive_unclean_exits, :restart) ON CONFLICT (id) DO UPDATE SET clean_exit = excluded.clean_exit, consecutive_unclean_exits = excluded.consecutive_unclean_exits, restart = excluded.restart;"sv));
++    statements.read_spaces = TRY(database.prepare_statement("SELECT id, name, sort_order, window_id FROM Spaces ORDER BY sort_order, id;"sv));
++    statements.write_space = TRY(database.prepare_statement("INSERT INTO Spaces (id, name, sort_order) VALUES (:id, :name, :sort_order) ON CONFLICT (id) DO UPDATE SET name = excluded.name;"sv));
++    statements.attach_space_window = TRY(database.prepare_statement("UPDATE Spaces SET window_id = :window_id WHERE id = :id;"sv));
++    statements.transfer_space_window = TRY(database.prepare_statement("UPDATE Spaces SET window_id = :to WHERE window_id = :from;"sv));
++    statements.unlink_closed_space_windows = TRY(database.prepare_statement("UPDATE Spaces SET window_id = NULL WHERE window_id IN (SELECT id FROM Sessions WHERE kind != :open_window_kind);"sv));
+     statements.snapshot_statements = TRY(prepare_session_history_snapshot_statements(database));
+ 
+     return PersistedStorage { database, move(statements) };
+@@ -763,6 +791,49 @@ ErrorOr<void> SessionStore::PersistedStorage::insert_open_window(SessionWindowId
+     });
+ }
+ 
++ErrorOr<Vector<SessionSpace>> SessionStore::PersistedStorage::read_spaces()
++{
++    Vector<SessionSpace> spaces;
++    TRY(database->try_execute_bound_statement(
++        statements.read_spaces,
++        [](auto&) -> ErrorOr<void> { return {}; },
++        [&](Database::ResultRow& row) -> ErrorOr<void> {
++            spaces.append({
++                .id = TRY(row.read_text("id"sv, 36)),
++                .name = TRY(row.read_text("name"sv, MAX_SPACE_NAME_BYTES)),
++                .sort_order = TRY(row.read_integer<i64>("sort_order"sv)),
++                .window_id = TRY(row.read_optional_integer<SessionWindowId>("window_id"sv)),
++            });
++            return {};
++        }));
++    return spaces;
++}
++
++ErrorOr<void> SessionStore::PersistedStorage::write_space(SessionSpace const& space)
++{
++    return database->try_execute_bound_statement(statements.write_space, [&](auto& bind) -> ErrorOr<void> {
++        TRY(bind("id"sv, space.id));
++        TRY(bind("name"sv, space.name));
++        return bind("sort_order"sv, space.sort_order);
++    });
++}
++
++ErrorOr<void> SessionStore::PersistedStorage::attach_space_window(String const& space_id, SessionWindowId window_id)
++{
++    return database->try_execute_bound_statement(statements.attach_space_window, [&](auto& bind) -> ErrorOr<void> {
++        TRY(bind("id"sv, space_id));
++        return bind("window_id"sv, window_id);
++    });
++}
++
++ErrorOr<void> SessionStore::PersistedStorage::transfer_space_window(SessionWindowId from, SessionWindowId to)
++{
++    return database->try_execute_bound_statement(statements.transfer_space_window, [&](auto& bind) -> ErrorOr<void> {
++        TRY(bind("from"sv, from));
++        return bind("to"sv, to);
++    });
++}
++
+ ErrorOr<void> SessionStore::PersistedStorage::open_tab(OpenTabWrite const& write)
+ {
+     return database->transaction([&]() -> ErrorOr<void> {
+@@ -1101,6 +1172,7 @@ ErrorOr<SessionStore::RecoveryResult> SessionStore::PersistedStorage::recover_op
+             if (!pinned_tabs.is_empty()) {
+                 auto pinned_window_id = TRY(session_id_allocator.allocate());
+                 TRY(insert_open_window(pinned_window_id));
++                TRY(transfer_space_window(candidate.id, pinned_window_id));
+                 TRY(reparent_tabs(pinned_window_id, pinned_tabs));
+                 auto pinned_active_tab_index = index_as_i64(active_pinned_tab.value_or(0));
+                 TRY(write_session_metadata(pinned_window_id, pinned_active_tab_index, candidate.activation_sequence));
+@@ -1120,6 +1192,9 @@ ErrorOr<SessionStore::RecoveryResult> SessionStore::PersistedStorage::recover_op
+             }
+         }
+ 
++        TRY(database->try_execute_bound_statement(statements.unlink_closed_space_windows, [&](auto& bind) -> ErrorOr<void> {
++            return bind("open_window_kind"sv, to_underlying(UnitKind::OpenWindow));
++        }));
+         TRY(prune_closed_units(UnitKind::ClosedTab, write.closed_tab_limit));
+         return prune_closed_units(UnitKind::ClosedWindow, write.closed_window_limit);
+     }));
+@@ -1617,6 +1692,7 @@ ErrorOr<void> SessionStore::run_startup_recovery(UnixDateTime recovered_at, Sess
+     }
+ 
+     m_transient_storage.set_closed_units(TRY(m_persisted_storage->load_closed_units()));
++    m_spaces = TRY(m_persisted_storage->read_spaces());
+     return {};
+ }
+ 
+@@ -1734,11 +1810,77 @@ ErrorOr<void> SessionStore::drain_window_metadata()
+     return {};
+ }
+ 
+-ErrorOr<SessionWindowId> SessionStore::window_opened()
++SessionSpace const* SessionStore::find_space(StringView id) const
+ {
++    for (auto const& space : m_spaces) {
++        if (space.id == id)
++            return &space;
++    }
++    return nullptr;
++}
++
++SessionSpace const* SessionStore::space_for_window(SessionWindowId window_id) const
++{
++    for (auto const& space : m_spaces) {
++        if (space.window_id == window_id)
++            return &space;
++    }
++    return nullptr;
++}
++
++ErrorOr<void> SessionStore::ensure_default_space(String name)
++{
++    for (auto& space : m_spaces) {
++        if (space.id != default_space_id)
++            continue;
++        if (space.name.is_empty()) {
++            auto updated = space;
++            updated.name = move(name);
++            if (m_persisted_storage.has_value())
++                TRY(m_persisted_storage->write_space(updated));
++            space.name = move(updated.name);
++        }
++        return {};
++    }
++    SessionSpace space { .id = "default"_string, .name = move(name), .window_id = {} };
++    if (m_persisted_storage.has_value())
++        TRY(m_persisted_storage->write_space(space));
++    m_spaces.prepend(move(space));
++    return {};
++}
++
++ErrorOr<void> SessionStore::create_space(String id, String name)
++{
++    if (id.bytes_as_string_view().length() != 36 || find_space(id.bytes_as_string_view()))
++        return Error::from_string_literal("Invalid or duplicate space ID");
++    if (name.is_empty() || name.bytes_as_string_view().length() > MAX_SPACE_NAME_BYTES)
++        return Error::from_string_literal("Invalid space name");
++    auto previous_order = m_spaces.is_empty() ? 0 : m_spaces.last().sort_order;
++    if (previous_order == NumericLimits<i64>::max())
++        return Error::from_string_literal("Space order is exhausted");
++    SessionSpace space { .id = move(id), .name = move(name), .sort_order = previous_order + 1, .window_id = {} };
++    if (m_persisted_storage.has_value())
++        TRY(m_persisted_storage->write_space(space));
++    m_spaces.append(move(space));
++    return {};
++}
++
++ErrorOr<SessionWindowId> SessionStore::window_opened(Optional<StringView> space_id)
++{
++    auto space_index = space_id.has_value() ? m_spaces.find_first_index_if([&](auto const& space) { return space.id == *space_id; }) : Optional<size_t> {};
++    if (space_id.has_value() && (!space_index.has_value() || m_spaces[*space_index].window_id.has_value()))
++        return Error::from_string_literal("The space is unknown or already has a session");
++
+     auto window_id = TRY(m_session_id_allocator.allocate());
+     if (m_persisted_storage.has_value()) {
+-        TRY(m_persisted_storage->insert_open_window(window_id));
++        if (space_index.has_value()) {
++            TRY(m_persisted_storage->database->transaction([&]() -> ErrorOr<void> {
++                TRY(m_persisted_storage->insert_open_window(window_id));
++                return m_persisted_storage->attach_space_window(m_spaces[*space_index].id, window_id);
++            }));
++        } else {
++            TRY(m_persisted_storage->insert_open_window(window_id));
++        }
+         // A window that opens after the last one closed means the closed one no longer counts as left open. The window
+         // is already tracked by now, so a failed clear is logged rather than failing the open.
+         if (auto result = m_persisted_storage->clear_restore_at_launch(); result.is_error() && WebView::history_debug_enabled())
+@@ -1747,6 +1889,8 @@ ErrorOr<SessionWindowId> SessionStore::window_opened()
+     for (auto& pending : m_pending_window_closes)
+         pending.restore_at_launch = false;
+     m_transient_storage.open_window(window_id);
++    if (space_index.has_value())
++        m_spaces[*space_index].window_id = window_id;
+     return window_id;
+ }
+ 
+@@ -2192,6 +2336,27 @@ ErrorOr<void> SessionStore::window_closing(WindowClosing closing)
+         return {};
+     }
+ 
++    if (space_for_window(closing.window_id)) {
++        // Keep the session available after its native window closes. Tab rows and their history
++        // remain live in the store, so reopening the space can adopt the same IDs.
++        RestoredSessionWindow restored {
++            .window_id = closing.window_id,
++            .tabs = {},
++            .active_tab_index = max(closing.active_tab_index, 0),
++            .geometry = window->geometry,
++        };
++        for (auto tab_id : window->tabs) {
++            auto const* tab = m_transient_storage.find_tab(tab_id);
++            VERIFY(tab);
++            restored.tabs.append({ .tab_id = tab_id, .url = tab->url, .pinned = tab->pinned });
++        }
++        if (auto active_index = index_as_size(restored.active_tab_index); active_index.has_value() && *active_index < restored.tabs.size())
++            m_transient_storage.set_active_tab(restored.tabs[*active_index].tab_id);
++        m_launch_plan.append(move(restored));
++        flush_dirty_state();
++        return {};
++    }
++
+     auto closed_at = canonicalized_to_milliseconds(closing.closed_at);
+     closing.active_tab_index = max(closing.active_tab_index, 0);
+ 
+@@ -2333,7 +2498,29 @@ bool SessionStore::has_closed_units() const
+ 
+ Vector<RestoredSessionWindow> SessionStore::take_launch_plan()
+ {
+-    return move(m_launch_plan);
++    Vector<RestoredSessionWindow> windows;
++    Vector<RestoredSessionWindow> deferred_spaces;
++    for (auto& window : m_launch_plan) {
++        auto const* space = space_for_window(window.window_id);
++        if (space && space->id != default_space_id)
++            deferred_spaces.append(move(window));
++        else
++            windows.append(move(window));
++    }
++    m_launch_plan = move(deferred_spaces);
++    return windows;
++}
++
++Optional<RestoredSessionWindow> SessionStore::take_space_session(StringView id)
++{
++    auto const* space = find_space(id);
++    if (!space || !space->window_id.has_value())
++        return {};
++    for (size_t i = 0; i < m_launch_plan.size(); ++i) {
++        if (m_launch_plan[i].window_id == *space->window_id)
++            return m_launch_plan.take(i);
++    }
++    return {};
+ }
+ 
+ Optional<WebView::SessionHistorySnapshot> SessionStore::load_tab_history(SessionTabId tab_id)
+diff --git a/UI/Qt/SessionStore.h b/UI/Qt/SessionStore.h
+index b057fa83704..a6432808b72 100644
+--- a/UI/Qt/SessionStore.h
++++ b/UI/Qt/SessionStore.h
+@@ -92,6 +92,13 @@ struct RestoredSessionWindow {
+     Optional<SessionWindowGeometry> geometry;
+ };
+ 
++struct SessionSpace {
++    String id;
++    String name;
++    i64 sort_order { 0 };
++    Optional<SessionWindowId> window_id;
++};
++
+ // Persists live windows and tabs plus a bounded recently-closed stack. State updates coalesce; lifecycle mutations
+ // write through. At startup, recovery hands the windows the last run left open to the frontend, or to the closed stack,
+ // as its launch policy says.
+@@ -155,7 +162,15 @@ public:
+ 
+     ~SessionStore();
+ 
+-    ErrorOr<SessionWindowId> window_opened();
++    static constexpr auto default_space_id = "default"sv;
++    ErrorOr<void> ensure_default_space(String name);
++    ErrorOr<void> create_space(String id, String name);
++    Vector<SessionSpace> const& spaces() const { return m_spaces; }
++    SessionSpace const* find_space(StringView id) const;
++    SessionSpace const* space_for_window(SessionWindowId) const;
++    Optional<RestoredSessionWindow> take_space_session(StringView id);
++
++    ErrorOr<SessionWindowId> window_opened(Optional<StringView> space_id = {});
+     ErrorOr<void> window_closing(WindowClosing);
+     void window_detached(SessionWindowId);
+     void window_activated(SessionWindowId);
+@@ -196,7 +211,7 @@ public:
+     ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId);
+     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
+ 
+-    // The windows startup recovery kept open, in activation order with the frontmost last. It's handed over once.
++    // Ordinary windows and the default space, in activation order. Additional spaces are restored on selection.
+     Vector<RestoredSessionWindow> take_launch_plan();
+ 
+     // A tab's history: the store's own copy if it holds a newer one than the tab's rows, and otherwise the rows'.
+@@ -264,6 +279,11 @@ private:
+         Database::StatementID delete_empty_sessions;
+         Database::StatementID select_lifecycle;
+         Database::StatementID write_lifecycle;
++        Database::StatementID read_spaces;
++        Database::StatementID write_space;
++        Database::StatementID attach_space_window;
++        Database::StatementID transfer_space_window;
++        Database::StatementID unlink_closed_space_windows;
+         SessionHistorySnapshotStatements snapshot_statements;
+     };
+ 
+@@ -426,6 +446,10 @@ private:
+         static ErrorOr<PersistedStorage> create(Database::Database&);
+ 
+         ErrorOr<void> insert_open_window(SessionWindowId);
++        ErrorOr<Vector<SessionSpace>> read_spaces();
++        ErrorOr<void> write_space(SessionSpace const&);
++        ErrorOr<void> attach_space_window(String const& space_id, SessionWindowId);
++        ErrorOr<void> transfer_space_window(SessionWindowId from, SessionWindowId to);
+         ErrorOr<void> open_tab(OpenTabWrite const&);
+         ErrorOr<void> flush_tab(TabWrite const&);
+         ErrorOr<void> write_windows_metadata(Vector<WindowMetadataWrite> const&);
+@@ -574,6 +598,7 @@ private:
+     bool m_quitting { false };
+     u32 m_consecutive_unclean_exits { 0 };
+     bool m_follows_restart { false };
++    Vector<SessionSpace> m_spaces;
+     Vector<RestoredSessionWindow> m_launch_plan;
+ 
+     IdAllocator m_session_id_allocator;
+diff --git a/UI/Qt/main.cpp b/UI/Qt/main.cpp
+index e4ce9688d7f..b97749453e6 100644
+--- a/UI/Qt/main.cpp
++++ b/UI/Qt/main.cpp
+@@ -137,7 +137,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+                 app->open_startup_tabs(*restored_window, browser_options.urls);
+             app->offer_to_restore_unexpectedly_closed_tabs(*restored_window);
+         } else {
+-            auto& window = app->new_window(browser_options.urls, configuration);
++            auto& window = app->new_startup_window(browser_options.urls, configuration);
+             window.setWindowTitle(BROWSER_PRODUCT_NAME);
+             app->offer_to_restore_unexpectedly_closed_tabs(window);
+         }

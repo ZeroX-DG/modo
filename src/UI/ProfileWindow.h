@@ -22,7 +22,7 @@ public:
     void add_workspace(BrowserWindow&);
     void activate_workspace(BrowserWindow&);
     BrowserWindow* active_workspace() const;
-    bool switch_space(SpaceId const&);
+    BrowserWindow* workspace_for(SpaceId const&) const;
     int workspace_count() const;
     bool is_closing() const { return m_closing; }
     int vertical_tabs_expanded_width() const { return m_vertical_tabs_expanded_width; }
@@ -33,7 +33,6 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
-    BrowserWindow* workspace_for(SpaceId const&) const;
     void check_next_workspace();
     void cancel_close();
 

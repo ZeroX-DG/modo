@@ -193,7 +193,8 @@ void ProfileSwitcher::refresh()
         delete item;
     }
     for (auto const& profile : m_profile_entries) {
-        auto current = profile == current_profile && m_workspace.space_id().uuid.isNull();
+        auto const& space = m_workspace.space_id();
+        auto current = profile == current_profile && space.has_value() && space->uuid.isNull();
         auto* button = new ProfileCircleButton(profile.name, profile.identity, current, m_profiles->widget());
         m_profiles_layout->addWidget(button);
         if (!current) {

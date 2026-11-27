@@ -47,18 +47,25 @@ from an earlier canceled reset.
 Each workspace keeps its own tabs, sidebar, toolbar, profile context, and session
 window ID. Workspaces are keyed within the frame by space ID. Each profile has
 a default space, and additional spaces in the same profile share its context
-and Hub. The profile circles activate default spaces in that frame, preserving
-their live tabs and the native window. Space IDs are currently used at runtime.
+and Hub. The profile circles activate default spaces in the current frame or
+focus their existing frame. Ordinary windows have independent sessions.
 The selected profile's UI rebinds the shared keyboard actions, while background
 views and asynchronous replies keep their original context. Window movement,
 geometry, fullscreen, and native activation belong to the frame. Closing the
 frame checks every workspace; quitting saves all loaded profiles' stores.
 
 The first click on an unloaded named profile starts another Hub, registers its
-context, initializes its stores and actions, and creates its workspace. Saved
-windows for that profile are restored as tabs in that workspace. Later clicks
-reuse it. Each loaded Hub remains alive while the UI is running. An existing
-profile can also be opened in another frame without changing its context.
+context, initializes its stores and actions, and opens its default space. Later
+clicks reuse it. Each loaded Hub remains alive while the UI is running.
+
+Each profile's Sessions database saves space IDs, names, order, and a link to the
+space's window session. The migration assigns the most recently active legacy
+window to the default space and preserves other sessions as ordinary windows.
+When a profile starts the application, its default space and ordinary windows
+follow the launch restore policy. Additional spaces restore on selection.
+Closing a native frame leaves its spaces available to reopen. The existing
+session restore setting still controls which tabs survive a restart. Private
+spaces use the profile's in-memory private store.
 
 Profiles already owned by a different UI process cannot be imported. The loader
 uses `--require-profile-owner` so a click fails with an explanation instead of
@@ -90,8 +97,9 @@ ladybird/Build/release/bin/TestUIQt --suite ProfileRouting
 The native integration test clicks the actual circle buttons, checks that both
 Hubs stay connected, and opens Settings in the selected profile. It creates a
 second Work space and verifies that all three workspaces keep their tabs in the
-same native window. Its runner isolates all browser data and validates that
-both profiles save their tabs and finish cleanly. Run it on a desktop session:
+same native window. Its runner isolates browser data, verifies both shutdown
+paths, and relaunches to check tab order, pin state, and the active tab after
+switching into the restored space. Run it on a desktop session:
 
 ```sh
 cmake --build ladybird/Build/release --target TestProfileWindow

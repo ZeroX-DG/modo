@@ -6,6 +6,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
@@ -32,7 +33,41 @@ int main(int argc, char** argv)
     VERIFY(!application->exit_status_if_done().has_value());
     ChromeStyle::install_application_style();
     auto blank = URL::Parser::basic_parse("about:blank"sv).release_value();
-    auto& work = application->new_window({ blank });
+    auto project_url = URL::Parser::basic_parse("data:text/html,Project"sv).release_value();
+    auto project_notes_url = URL::Parser::basic_parse("data:text/html,Notes"sv).release_value();
+    if (qEnvironmentVariableIsSet("MODO_PROFILE_WINDOW_RESTORE")) {
+        auto* work = application->restore_previous_session({});
+        VERIFY(work && work->space_id().has_value() && work->space_id()->uuid.isNull());
+        VERIFY(work->tab_count() == 2);
+        auto& frame = work->profile_window();
+        VERIFY(frame.workspace_count() == 1);
+        auto const& spaces = work->session().spaces();
+        VERIFY(spaces.size() == 2);
+        VERIFY(spaces[0].name == "work"sv && spaces[1].name == "Project"sv);
+        auto project_id = QUuid::fromString(qstring_from_ak_string(spaces[1].id.bytes_as_string_view()));
+        VERIFY(!project_id.isNull());
+        auto* project = MUST(application->switch_space(*work, { work->profile_context().identity(), project_id }));
+        VERIFY(&project->profile_window() == &frame);
+        VERIFY(frame.active_workspace() == project);
+        VERIFY(project->tab_count() == 2 && project->pinned_tab_count() == 1);
+        VERIFY(project->current_tab() == project->tab_at(1));
+        QTimer::singleShot(1500, &frame, [&, project] {
+            VERIFY(project->tab_at(0)->url() == project_url);
+            VERIFY(project->current_tab()->url() == project_notes_url);
+            MUST(application->switch_profile(*project, "personal"sv, ak_byte_string_from_qstring(qEnvironmentVariable("MODO_PROFILE_WINDOW_PERSONAL_ID"))));
+            VERIFY(frame.active_workspace()->profile_context().identifier() == "personal");
+            VERIFY(frame.active_workspace()->tab_count() == 2);
+            VERIFY(frame.workspace_count() == 3);
+            QTimer::singleShot(1500, &frame, [&] {
+                outln("PASS: Work and Personal restore independently, and the Project space restores on selection");
+                application->quit();
+            });
+        });
+        QTimer::singleShot(30000, &frame, [] { VERIFY_NOT_REACHED(); });
+        return MUST(application->execute());
+    }
+
+    auto& work = application->new_startup_window({ blank }, {});
     work.new_tab_from_url(blank, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
     auto* original_tab = work.current_tab();
     auto* original_view = &original_tab->view();
@@ -220,27 +255,32 @@ int main(int argc, char** argv)
                 VERIFY(frame.grab().save(snapshot));
 
             click_profile(*personal, "work");
-            auto& second_work_space = application->new_space(work);
+            auto second_work_id = MUST(application->create_space(work, "Project"_string));
+            auto& second_work_space = *MUST(application->switch_space(work, second_work_id));
             VERIFY(frame.active_workspace() == &second_work_space);
             VERIFY(frame.workspace_count() == 3);
             VERIFY(second_work_space.space_id() != work.space_id());
-            VERIFY(second_work_space.space_id().profile_identity == work.profile_context().identity());
+            VERIFY(second_work_space.space_id() == second_work_id);
             VERIFY(&second_work_space.profile_context() == &work.profile_context());
             VERIFY(second_work_space.session_window_id().has_value());
             VERIFY(second_work_space.session_window_id() != work.session_window_id());
             VERIFY(second_work_space.tab_count() == 1);
             auto* second_work_tab = second_work_space.current_tab();
             VERIFY(second_work_tab && second_work_tab != original_tab);
+            second_work_tab->navigate(project_url);
+            second_work_space.pin_tab(*second_work_tab);
+            second_work_space.new_tab_from_url(project_notes_url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+            auto* notes_tab = second_work_space.current_tab();
 
             click_profile(second_work_space, "work");
             VERIFY(frame.active_workspace() == &work);
             VERIFY(work.tab_count() == 2);
             VERIFY(work.current_tab() == original_tab);
             VERIFY(&work.current_tab()->view() == original_view);
-            VERIFY(frame.switch_space(second_work_space.space_id()));
+            VERIFY(MUST(application->switch_space(work, second_work_id)) == &second_work_space);
             VERIFY(frame.active_workspace() == &second_work_space);
-            VERIFY(second_work_space.current_tab() == second_work_tab);
-            VERIFY(!frame.switch_space(SpaceId::create(work.profile_context().identity())));
+            VERIFY(second_work_space.current_tab() == notes_tab);
+            VERIFY(application->switch_space(work, SpaceId::create(work.profile_context().identity())).is_error());
             VERIFY(frame.active_workspace() == &second_work_space);
 
             click_profile(second_work_space, "personal");
@@ -248,10 +288,12 @@ int main(int argc, char** argv)
             VERIFY(personal->current_tab() == personal_tab);
             check_frame();
             outln("PASS: two Work spaces share a profile and preserve their tabs while switching with Personal in one native window");
-            if (qEnvironmentVariableIsSet("MODO_PROFILE_WINDOW_SIGNAL_SHUTDOWN"))
-                raise(SIGTERM);
-            else
-                application->quit();
+            QTimer::singleShot(1500, &frame, [&] {
+                if (qEnvironmentVariableIsSet("MODO_PROFILE_WINDOW_SIGNAL_SHUTDOWN"))
+                    raise(SIGTERM);
+                else
+                    application->quit();
+            });
         });
     });
     QTimer::singleShot(30000, &frame, [] { VERIFY_NOT_REACHED(); });
