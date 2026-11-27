@@ -1,0 +1,479 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 02:27:50 +1300
+Subject: [PATCH] Brand internal browser pages as Modo
+
+---
+ .../res/ladybird/about-pages/certificate.html |  6 +--
+ Base/res/ladybird/about-pages/crashes.html    |  2 +-
+ Base/res/ladybird/about-pages/downloads.html  |  2 +-
+ Base/res/ladybird/about-pages/settings.html   |  4 +-
+ .../ladybird/about-pages/settings/services.js |  2 +-
+ .../ladybird/about-pages/settings/startup.js  |  6 +--
+ Base/res/ladybird/about-pages/version.html    | 43 +++----------------
+ Base/res/ladybird/about-pages/welcome.css     |  7 ---
+ Base/res/ladybird/about-pages/welcome.html    | 19 ++------
+ Base/res/ladybird/about-pages/welcome.js      |  6 +--
+ Libraries/LibCore/BrowserVersion.h.in         |  1 +
+ Libraries/LibCore/CMakeLists.txt              |  3 +-
+ Libraries/LibWebView/Settings.cpp             |  6 +--
+ Libraries/LibWebView/WebUI/CertificateUI.cpp  |  4 +-
+ Libraries/LibWebView/WebUI/CrashReportsUI.cpp |  2 +-
+ Libraries/LibWebView/WebUI/SettingsUI.cpp     |  4 +-
+ .../test-webdriver-default-browser.py         | 11 ++---
+ UI/Qt/VersionPage.cpp                         |  2 +-
+ 18 files changed, 40 insertions(+), 90 deletions(-)
+
+diff --git a/Base/res/ladybird/about-pages/certificate.html b/Base/res/ladybird/about-pages/certificate.html
+index b0255cbdca1..21e9ee76268 100644
+--- a/Base/res/ladybird/about-pages/certificate.html
++++ b/Base/res/ladybird/about-pages/certificate.html
+@@ -140,7 +140,7 @@
+                 <h1>Your connection to <span class="host"></span> is not secure</h1>
+             </header>
+             <div class="warning">
+-                <p>Ladybird couldn't verify the certificate of <strong class="host"></strong>:</p>
++                <p>Modo couldn't verify the certificate of <strong class="host"></strong>:</p>
+                 <ul id="reasons"></ul>
+                 <p>
+                     Someone might be intercepting your connection to access private information, like passwords,
+@@ -149,8 +149,8 @@
+             </div>
+             <p class="secondary">
+                 Only continue if you know why the certificate fails, as on a local or development server you control.
+-                Trusting lets Ladybird accept this certificate from <span id="origin"></span>, in spite of what is
+-                listed above, until Ladybird is closed. Any other certificate the site presents is still verified as
++                Trusting lets Modo accept this certificate from <span id="origin"></span>, in spite of what is
++                listed above, until Modo is closed. Any other certificate the site presents is still verified as
+                 usual.
+             </p>
+             <p class="secondary" id="resends-form" hidden>Trusting sends the form you submitted again.</p>
+diff --git a/Base/res/ladybird/about-pages/crashes.html b/Base/res/ladybird/about-pages/crashes.html
+index ba120b9b25f..329149eb5ab 100644
+--- a/Base/res/ladybird/about-pages/crashes.html
++++ b/Base/res/ladybird/about-pages/crashes.html
+@@ -352,7 +352,7 @@
+                     <pre class="report-text hidden"></pre>
+                     <div class="report-footer">
+                         <span class="report-included">
+-                            Crash details, Ladybird version and platform.
++                            Crash details, Modo version and platform.
+                             <button class="report-show">Show report</button>
+                         </span>
+                         <button class="quiet-button report-delete">Delete</button>
+diff --git a/Base/res/ladybird/about-pages/downloads.html b/Base/res/ladybird/about-pages/downloads.html
+index 72ef40c2674..57832499f43 100644
+--- a/Base/res/ladybird/about-pages/downloads.html
++++ b/Base/res/ladybird/about-pages/downloads.html
+@@ -253,7 +253,7 @@
+                 if (download.status === "failed") return download.error || "The download failed.";
+                 if (download.status === "paused" && download.error) return download.error;
+                 if (download.status === "in-progress" && download.isWaitingToRetry)
+-                    return "The server asked us to slow down, so Ladybird is waiting to retry.";
++                    return "The server asked us to slow down, so Modo is waiting to retry.";
+                 if (download.status !== "completed" && download.totalSize > 0) {
+                     const unit = unitForDownloadSize(download.totalSize);
+                     const parts = [
+diff --git a/Base/res/ladybird/about-pages/settings.html b/Base/res/ladybird/about-pages/settings.html
+index bee7b9bae81..42a70046c7c 100644
+--- a/Base/res/ladybird/about-pages/settings.html
++++ b/Base/res/ladybird/about-pages/settings.html
+@@ -1312,7 +1312,7 @@
+ 
+                 <h3 class="card-title">Automatic connections</h3>
+                 <p class="description">
+-                    Services are automatic connections Ladybird makes for browser features in the background. These
++                    Services are automatic connections Modo makes for browser features in the background. These
+                     controls do not affect normal browsing or actions you explicitly request, such as updating filter
+                     lists.
+                 </p>
+@@ -1338,7 +1338,7 @@
+                         <label for="update-checks">
+                             Update checks
+                             <p id="update-checks-description" class="description">
+-                                Ladybird tells you when a newer version is available. Shares your version and system
++                                Modo tells you when a newer version is available. Shares your version and system
+                                 type, without an identifier.
+                             </p>
+                         </label>
+diff --git a/Base/res/ladybird/about-pages/settings/services.js b/Base/res/ladybird/about-pages/settings/services.js
+index df6d57facd0..83b1f7d8984 100644
+--- a/Base/res/ladybird/about-pages/settings/services.js
++++ b/Base/res/ladybird/about-pages/settings/services.js
+@@ -31,7 +31,7 @@ document.addEventListener("WebUIMessage", event => {
+         updateChecks.checked = false;
+         updateChecks.disabled = true;
+         document.querySelector("#update-checks-description").textContent =
+-            "Updates for this build of Ladybird are managed externally.";
++            "Updates for this build of Modo are managed externally.";
+     }
+     document.querySelector("#services-paused-note").classList.toggle("hidden", settings.enabled);
+ });
+diff --git a/Base/res/ladybird/about-pages/settings/startup.js b/Base/res/ladybird/about-pages/settings/startup.js
+index 0307993f1fe..54e02c91bc0 100644
+--- a/Base/res/ladybird/about-pages/settings/startup.js
++++ b/Base/res/ladybird/about-pages/settings/startup.js
+@@ -7,13 +7,13 @@ const defaultBrowserStatus = document.querySelector("#default-browser-status");
+ const makeDefaultBrowser = document.querySelector("#make-default-browser");
+ 
+ const DEFAULT_BROWSER_STATUS = {
+-    default: "Links from other apps open in Ladybird.",
++    default: "Links from other apps open in Modo.",
+     "not-default": "Links from other apps open in another browser.",
+-    unavailable: "Ladybird cannot determine or set the default browser on this system.",
++    unavailable: "Modo cannot determine or set the default browser on this system.",
+ };
+ 
+ let defaultBrowser;
+-// Why the last attempt to make Ladybird the default browser failed, which is shown in place of the status.
++// Why the last attempt to make Modo the default browser failed, which is shown in place of the status.
+ let defaultBrowserFailure = null;
+ 
+ const updateDefaultBrowser = () => {
+diff --git a/Base/res/ladybird/about-pages/version.html b/Base/res/ladybird/about-pages/version.html
+index eb0cdd8e301..d0f41dd4199 100644
+--- a/Base/res/ladybird/about-pages/version.html
++++ b/Base/res/ladybird/about-pages/version.html
+@@ -3,7 +3,7 @@
+     <head>
+         <meta charset="UTF-8" />
+         <meta name="color-scheme" content="light dark" />
+-        <title>About Ladybird</title>
++        <title>About Modo</title>
+         <link rel="icon" type="image/png" href="resource://icons/48x48/app-browser.png" />
+         <link rel="stylesheet" type="text/css" href="resource://ladybird/ladybird.css" />
+         <style>
+@@ -16,31 +16,10 @@
+                 padding: 100px 24px 26px;
+             }
+ 
+-            .logomark {
+-                width: 168px;
+-                height: 141px;
+-            }
+-
+-            .logomark path {
+-                stroke: var(--brand-mark);
+-                stroke-width: 0.95;
+-            }
+-
+-            :root {
+-                --brand-mark: #6a39db;
+-            }
+-
+-            @media (prefers-color-scheme: dark) {
+-                :root {
+-                    --brand-mark: #b496ff;
+-                }
+-            }
+-
+             .name {
+                 display: flex;
+                 align-items: center;
+                 gap: 12px;
+-                margin-top: 26px;
+             }
+ 
+             h1 {
+@@ -148,23 +127,11 @@
+         </style>
+     </head>
+     <body>
+-        <svg
+-            class="logomark"
+-            viewBox="-11 -9.2 22 18.4"
+-            fill="none"
+-            stroke-linejoin="round"
+-            role="img"
+-            aria-label="Ladybird logomark"
+-        >
+-            <path
+-                d="M0.00 0.00 L0.17 0.21 L0.35 0.42 L0.52 0.63 L0.70 0.84 L0.87 1.05 L1.05 1.26 L1.22 1.47 L1.39 1.68 L1.56 1.88 L1.74 2.09 L1.91 2.29 L2.08 2.49 L2.25 2.69 L2.42 2.89 L2.59 3.08 L2.76 3.28 L2.92 3.47 L3.09 3.66 L3.26 3.85 L3.42 4.03 L3.58 4.21 L3.75 4.39 L3.91 4.57 L4.07 4.74 L4.23 4.91 L4.38 5.07 L4.54 5.23 L4.69 5.39 L4.85 5.55 L5.00 5.70 L5.15 5.85 L5.30 5.99 L5.45 6.13 L5.59 6.26 L5.74 6.39 L5.88 6.52 L6.02 6.64 L6.16 6.76 L6.29 6.87 L6.43 6.98 L6.56 7.08 L6.69 7.18 L6.82 7.27 L6.95 7.36 L7.07 7.45 L7.19 7.52 L7.31 7.60 L7.43 7.67 L7.55 7.73 L7.66 7.79 L7.77 7.84 L7.88 7.88 L7.99 7.93 L8.09 7.96 L8.19 7.99 L8.29 8.02 L8.39 8.04 L8.48 8.05 L8.57 8.06 L8.66 8.06 L8.75 8.06 L8.83 8.05 L8.91 8.04 L8.99 8.02 L9.06 7.99 L9.14 7.96 L9.21 7.93 L9.27 7.88 L9.34 7.84 L9.40 7.79 L9.46 7.73 L9.51 7.67 L9.56 7.60 L9.61 7.52 L9.66 7.45 L9.70 7.36 L9.74 7.27 L9.78 7.18 L9.82 7.08 L9.85 6.98 L9.88 6.87 L9.90 6.76 L9.93 6.64 L9.95 6.52 L9.96 6.39 L9.98 6.26 L9.99 6.13 L9.99 5.99 L10.00 5.85 L10.00 5.70 L10.00 5.55 L9.99 5.39 L9.99 5.23 L9.98 5.07 L9.96 4.91 L9.95 4.74 L9.93 4.57 L9.90 4.39 L9.88 4.21 L9.85 4.03 L9.82 3.85 L9.78 3.66 L9.74 3.47 L9.70 3.28 L9.66 3.08 L9.61 2.89 L9.56 2.69 L9.51 2.49 L9.46 2.29 L9.40 2.09 L9.34 1.88 L9.27 1.68 L9.21 1.47 L9.14 1.26 L9.06 1.05 L8.99 0.84 L8.91 0.63 L8.83 0.42 L8.75 0.21 L8.66 0.00 L8.57 -0.21 L8.48 -0.42 L8.39 -0.63 L8.29 -0.84 L8.19 -1.05 L8.09 -1.26 L7.99 -1.47 L7.88 -1.68 L7.77 -1.88 L7.66 -2.09 L7.55 -2.29 L7.43 -2.49 L7.31 -2.69 L7.19 -2.89 L7.07 -3.08 L6.95 -3.28 L6.82 -3.47 L6.69 -3.66 L6.56 -3.85 L6.43 -4.03 L6.29 -4.21 L6.16 -4.39 L6.02 -4.57 L5.88 -4.74 L5.74 -4.91 L5.59 -5.07 L5.45 -5.23 L5.30 -5.39 L5.15 -5.55 L5.00 -5.70 L4.85 -5.85 L4.69 -5.99 L4.54 -6.13 L4.38 -6.26 L4.23 -6.39 L4.07 -6.52 L3.91 -6.64 L3.75 -6.76 L3.58 -6.87 L3.42 -6.98 L3.26 -7.08 L3.09 -7.18 L2.92 -7.27 L2.76 -7.36 L2.59 -7.45 L2.42 -7.52 L2.25 -7.60 L2.08 -7.67 L1.91 -7.73 L1.74 -7.79 L1.56 -7.84 L1.39 -7.88 L1.22 -7.93 L1.05 -7.96 L0.87 -7.99 L0.70 -8.02 L0.52 -8.04 L0.35 -8.05 L0.17 -8.06 L0.00 -8.06 L-0.17 -8.06 L-0.35 -8.05 L-0.52 -8.04 L-0.70 -8.02 L-0.87 -7.99 L-1.05 -7.96 L-1.22 -7.93 L-1.39 -7.88 L-1.56 -7.84 L-1.74 -7.79 L-1.91 -7.73 L-2.08 -7.67 L-2.25 -7.60 L-2.42 -7.52 L-2.59 -7.45 L-2.76 -7.36 L-2.92 -7.27 L-3.09 -7.18 L-3.26 -7.08 L-3.42 -6.98 L-3.58 -6.87 L-3.75 -6.76 L-3.91 -6.64 L-4.07 -6.52 L-4.23 -6.39 L-4.38 -6.26 L-4.54 -6.13 L-4.69 -5.99 L-4.85 -5.85 L-5.00 -5.70 L-5.15 -5.55 L-5.30 -5.39 L-5.45 -5.23 L-5.59 -5.07 L-5.74 -4.91 L-5.88 -4.74 L-6.02 -4.57 L-6.16 -4.39 L-6.29 -4.21 L-6.43 -4.03 L-6.56 -3.85 L-6.69 -3.66 L-6.82 -3.47 L-6.95 -3.28 L-7.07 -3.08 L-7.19 -2.89 L-7.31 -2.69 L-7.43 -2.49 L-7.55 -2.29 L-7.66 -2.09 L-7.77 -1.88 L-7.88 -1.68 L-7.99 -1.47 L-8.09 -1.26 L-8.19 -1.05 L-8.29 -0.84 L-8.39 -0.63 L-8.48 -0.42 L-8.57 -0.21 L-8.66 -0.00 L-8.75 0.21 L-8.83 0.42 L-8.91 0.63 L-8.99 0.84 L-9.06 1.05 L-9.14 1.26 L-9.21 1.47 L-9.27 1.68 L-9.34 1.88 L-9.40 2.09 L-9.46 2.29 L-9.51 2.49 L-9.56 2.69 L-9.61 2.89 L-9.66 3.08 L-9.70 3.28 L-9.74 3.47 L-9.78 3.66 L-9.82 3.85 L-9.85 4.03 L-9.88 4.21 L-9.90 4.39 L-9.93 4.57 L-9.95 4.74 L-9.96 4.91 L-9.98 5.07 L-9.99 5.23 L-9.99 5.39 L-10.00 5.55 L-10.00 5.70 L-10.00 5.85 L-9.99 5.99 L-9.99 6.13 L-9.98 6.26 L-9.96 6.39 L-9.95 6.52 L-9.93 6.64 L-9.90 6.76 L-9.88 6.87 L-9.85 6.98 L-9.82 7.08 L-9.78 7.18 L-9.74 7.27 L-9.70 7.36 L-9.66 7.45 L-9.61 7.52 L-9.56 7.60 L-9.51 7.67 L-9.46 7.73 L-9.40 7.79 L-9.34 7.84 L-9.27 7.88 L-9.21 7.93 L-9.14 7.96 L-9.06 7.99 L-8.99 8.02 L-8.91 8.04 L-8.83 8.05 L-8.75 8.06 L-8.66 8.06 L-8.57 8.06 L-8.48 8.05 L-8.39 8.04 L-8.29 8.02 L-8.19 7.99 L-8.09 7.96 L-7.99 7.93 L-7.88 7.88 L-7.77 7.84 L-7.66 7.79 L-7.55 7.73 L-7.43 7.67 L-7.31 7.60 L-7.19 7.52 L-7.07 7.45 L-6.95 7.36 L-6.82 7.27 L-6.69 7.18 L-6.56 7.08 L-6.43 6.98 L-6.29 6.87 L-6.16 6.76 L-6.02 6.64 L-5.88 6.52 L-5.74 6.39 L-5.59 6.26 L-5.45 6.13 L-5.30 5.99 L-5.15 5.85 L-5.00 5.70 L-4.85 5.55 L-4.69 5.39 L-4.54 5.23 L-4.38 5.07 L-4.23 4.91 L-4.07 4.74 L-3.91 4.57 L-3.75 4.39 L-3.58 4.21 L-3.42 4.03 L-3.26 3.85 L-3.09 3.66 L-2.92 3.47 L-2.76 3.28 L-2.59 3.08 L-2.42 2.89 L-2.25 2.69 L-2.08 2.49 L-1.91 2.29 L-1.74 2.09 L-1.56 1.88 L-1.39 1.68 L-1.22 1.47 L-1.05 1.26 L-0.87 1.05 L-0.70 0.84 L-0.52 0.63 L-0.35 0.42 L-0.17 0.21 L-0.00 0.00 L0.17 -0.21 L0.35 -0.42 L0.52 -0.63 L0.70 -0.84 L0.87 -1.05 L1.05 -1.26 L1.22 -1.47 L1.39 -1.68 L1.56 -1.88 L1.74 -2.09 L1.91 -2.29 L2.08 -2.49 L2.25 -2.69 L2.42 -2.89 L2.59 -3.08 L2.76 -3.28 L2.92 -3.47 L3.09 -3.66 L3.26 -3.85 L3.42 -4.03 L3.58 -4.21 L3.75 -4.39 L3.91 -4.57 L4.07 -4.74 L4.23 -4.91 L4.38 -5.07 L4.54 -5.23 L4.69 -5.39 L4.85 -5.55 L5.00 -5.70 L5.15 -5.85 L5.30 -5.99 L5.45 -6.13 L5.59 -6.26 L5.74 -6.39 L5.88 -6.52 L6.02 -6.64 L6.16 -6.76 L6.29 -6.87 L6.43 -6.98 L6.56 -7.08 L6.69 -7.18 L6.82 -7.27 L6.95 -7.36 L7.07 -7.45 L7.19 -7.52 L7.31 -7.60 L7.43 -7.67 L7.55 -7.73 L7.66 -7.79 L7.77 -7.84 L7.88 -7.88 L7.99 -7.93 L8.09 -7.96 L8.19 -7.99 L8.29 -8.02 L8.39 -8.04 L8.48 -8.05 L8.57 -8.06 L8.66 -8.06 L8.75 -8.06 L8.83 -8.05 L8.91 -8.04 L8.99 -8.02 L9.06 -7.99 L9.14 -7.96 L9.21 -7.93 L9.27 -7.88 L9.34 -7.84 L9.40 -7.79 L9.46 -7.73 L9.51 -7.67 L9.56 -7.60 L9.61 -7.52 L9.66 -7.45 L9.70 -7.36 L9.74 -7.27 L9.78 -7.18 L9.82 -7.08 L9.85 -6.98 L9.88 -6.87 L9.90 -6.76 L9.93 -6.64 L9.95 -6.52 L9.96 -6.39 L9.98 -6.26 L9.99 -6.13 L9.99 -5.99 L10.00 -5.85 L10.00 -5.70 L10.00 -5.55 L9.99 -5.39 L9.99 -5.23 L9.98 -5.07 L9.96 -4.91 L9.95 -4.74 L9.93 -4.57 L9.90 -4.39 L9.88 -4.21 L9.85 -4.03 L9.82 -3.85 L9.78 -3.66 L9.74 -3.47 L9.70 -3.28 L9.66 -3.08 L9.61 -2.89 L9.56 -2.69 L9.51 -2.49 L9.46 -2.29 L9.40 -2.09 L9.34 -1.88 L9.27 -1.68 L9.21 -1.47 L9.14 -1.26 L9.06 -1.05 L8.99 -0.84 L8.91 -0.63 L8.83 -0.42 L8.75 -0.21 L8.66 -0.00 L8.57 0.21 L8.48 0.42 L8.39 0.63 L8.29 0.84 L8.19 1.05 L8.09 1.26 L7.99 1.47 L7.88 1.68 L7.77 1.88 L7.66 2.09 L7.55 2.29 L7.43 2.49 L7.31 2.69 L7.19 2.89 L7.07 3.08 L6.95 3.28 L6.82 3.47 L6.69 3.66 L6.56 3.85 L6.43 4.03 L6.29 4.21 L6.16 4.39 L6.02 4.57 L5.88 4.74 L5.74 4.91 L5.59 5.07 L5.45 5.23 L5.30 5.39 L5.15 5.55 L5.00 5.70 L4.85 5.85 L4.69 5.99 L4.54 6.13 L4.38 6.26 L4.23 6.39 L4.07 6.52 L3.91 6.64 L3.75 6.76 L3.58 6.87 L3.42 6.98 L3.26 7.08 L3.09 7.18 L2.92 7.27 L2.76 7.36 L2.59 7.45 L2.42 7.52 L2.25 7.60 L2.08 7.67 L1.91 7.73 L1.74 7.79 L1.56 7.84 L1.39 7.88 L1.22 7.93 L1.05 7.96 L0.87 7.99 L0.70 8.02 L0.52 8.04 L0.35 8.05 L0.17 8.06 L0.00 8.06 L-0.17 8.06 L-0.35 8.05 L-0.52 8.04 L-0.70 8.02 L-0.87 7.99 L-1.05 7.96 L-1.22 7.93 L-1.39 7.88 L-1.56 7.84 L-1.74 7.79 L-1.91 7.73 L-2.08 7.67 L-2.25 7.60 L-2.42 7.52 L-2.59 7.45 L-2.76 7.36 L-2.92 7.27 L-3.09 7.18 L-3.26 7.08 L-3.42 6.98 L-3.58 6.87 L-3.75 6.76 L-3.91 6.64 L-4.07 6.52 L-4.23 6.39 L-4.38 6.26 L-4.54 6.13 L-4.69 5.99 L-4.85 5.85 L-5.00 5.70 L-5.15 5.55 L-5.30 5.39 L-5.45 5.23 L-5.59 5.07 L-5.74 4.91 L-5.88 4.74 L-6.02 4.57 L-6.16 4.39 L-6.29 4.21 L-6.43 4.03 L-6.56 3.85 L-6.69 3.66 L-6.82 3.47 L-6.95 3.28 L-7.07 3.08 L-7.19 2.89 L-7.31 2.69 L-7.43 2.49 L-7.55 2.29 L-7.66 2.09 L-7.77 1.88 L-7.88 1.68 L-7.99 1.47 L-8.09 1.26 L-8.19 1.05 L-8.29 0.84 L-8.39 0.63 L-8.48 0.42 L-8.57 0.21 L-8.66 0.00 L-8.75 -0.21 L-8.83 -0.42 L-8.91 -0.63 L-8.99 -0.84 L-9.06 -1.05 L-9.14 -1.26 L-9.21 -1.47 L-9.27 -1.68 L-9.34 -1.88 L-9.40 -2.09 L-9.46 -2.29 L-9.51 -2.49 L-9.56 -2.69 L-9.61 -2.89 L-9.66 -3.08 L-9.70 -3.28 L-9.74 -3.47 L-9.78 -3.66 L-9.82 -3.85 L-9.85 -4.03 L-9.88 -4.21 L-9.90 -4.39 L-9.93 -4.57 L-9.95 -4.74 L-9.96 -4.91 L-9.98 -5.07 L-9.99 -5.23 L-9.99 -5.39 L-10.00 -5.55 L-10.00 -5.70 L-10.00 -5.85 L-9.99 -5.99 L-9.99 -6.13 L-9.98 -6.26 L-9.96 -6.39 L-9.95 -6.52 L-9.93 -6.64 L-9.90 -6.76 L-9.88 -6.87 L-9.85 -6.98 L-9.82 -7.08 L-9.78 -7.18 L-9.74 -7.27 L-9.70 -7.36 L-9.66 -7.45 L-9.61 -7.52 L-9.56 -7.60 L-9.51 -7.67 L-9.46 -7.73 L-9.40 -7.79 L-9.34 -7.84 L-9.27 -7.88 L-9.21 -7.93 L-9.14 -7.96 L-9.06 -7.99 L-8.99 -8.02 L-8.91 -8.04 L-8.83 -8.05 L-8.75 -8.06 L-8.66 -8.06 L-8.57 -8.06 L-8.48 -8.05 L-8.39 -8.04 L-8.29 -8.02 L-8.19 -7.99 L-8.09 -7.96 L-7.99 -7.93 L-7.88 -7.88 L-7.77 -7.84 L-7.66 -7.79 L-7.55 -7.73 L-7.43 -7.67 L-7.31 -7.60 L-7.19 -7.52 L-7.07 -7.45 L-6.95 -7.36 L-6.82 -7.27 L-6.69 -7.18 L-6.56 -7.08 L-6.43 -6.98 L-6.29 -6.87 L-6.16 -6.76 L-6.02 -6.64 L-5.88 -6.52 L-5.74 -6.39 L-5.59 -6.26 L-5.45 -6.13 L-5.30 -5.99 L-5.15 -5.85 L-5.00 -5.70 L-4.85 -5.55 L-4.69 -5.39 L-4.54 -5.23 L-4.38 -5.07 L-4.23 -4.91 L-4.07 -4.74 L-3.91 -4.57 L-3.75 -4.39 L-3.58 -4.21 L-3.42 -4.03 L-3.26 -3.85 L-3.09 -3.66 L-2.92 -3.47 L-2.76 -3.28 L-2.59 -3.08 L-2.42 -2.89 L-2.25 -2.69 L-2.08 -2.49 L-1.91 -2.29 L-1.74 -2.09 L-1.56 -1.88 L-1.39 -1.68 L-1.22 -1.47 L-1.05 -1.26 L-0.87 -1.05 L-0.70 -0.84 L-0.52 -0.63 L-0.35 -0.42 L-0.17 -0.21 Z"
+-            />
+-        </svg>
+         <div class="name">
+-            <h1 id="browser-name">Ladybird</h1>
++            <h1 id="browser-name">Modo</h1>
+             <span class="badge" id="release-stage" hidden></span>
+         </div>
+-        <p class="tagline">A truly independent web browser.</p>
++        <p class="tagline">Powered by the Ladybird browser engine.</p>
+         <div class="details">
+             <div class="summary">
+                 <dl>
+@@ -190,8 +157,8 @@
+                 </button>
+             </div>
+             <div class="links">
+-                <a href="https://ladybird.org/privacy/" target="_blank">Privacy Policy</a>
+-                <a href="https://ladybird.org/trademark/" target="_blank">Trademark Policy</a>
++                <a href="https://ladybird.org/privacy/" target="_blank">Ladybird Privacy Policy</a>
++                <a href="https://ladybird.org/trademark/" target="_blank">Ladybird Trademark Policy</a>
+                 <a href="about:licenses" target="_blank">Licenses</a>
+             </div>
+         </div>
+diff --git a/Base/res/ladybird/about-pages/welcome.css b/Base/res/ladybird/about-pages/welcome.css
+index 554f3dc82da..f3e507d3176 100644
+--- a/Base/res/ladybird/about-pages/welcome.css
++++ b/Base/res/ladybird/about-pages/welcome.css
+@@ -26,14 +26,7 @@ header {
+     text-align: center;
+ }
+ 
+-.logomark {
+-    width: 56px;
+-    height: 46.8px;
+-    color: var(--brand);
+-}
+-
+ header h1 {
+-    margin-top: 18px;
+     line-height: 28px;
+ }
+ 
+diff --git a/Base/res/ladybird/about-pages/welcome.html b/Base/res/ladybird/about-pages/welcome.html
+index c59b025a511..1ab8d53a419 100644
+--- a/Base/res/ladybird/about-pages/welcome.html
++++ b/Base/res/ladybird/about-pages/welcome.html
+@@ -7,7 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause
+     <head>
+         <meta charset="UTF-8" />
+         <meta name="viewport" content="width=device-width, initial-scale=1" />
+-        <title>Welcome</title>
++        <title>Welcome to Modo</title>
+         <link rel="icon" type="image/png" href="resource://icons/48x48/app-browser.png" />
+         <link rel="stylesheet" href="resource://ladybird/ladybird.css" />
+         <link rel="stylesheet" href="resource://ladybird/about-pages/webui.css" />
+@@ -17,20 +17,7 @@ SPDX-License-Identifier: BSD-2-Clause
+     <body>
+         <form id="welcome-form">
+             <header>
+-                <svg
+-                    class="logomark"
+-                    viewBox="-11 -9.2 22 18.4"
+-                    fill="none"
+-                    stroke="currentColor"
+-                    stroke-width="0.85"
+-                    stroke-linejoin="round"
+-                    aria-hidden="true"
+-                >
+-                    <path
+-                        d="M0 0 L1.39 1.68 L2.76 3.29 L4.07 4.76 L5.30 6.02 L6.43 7.02 L7.43 7.70 L8.29 8.06 L8.99 8.06 L9.51 7.70 L9.85 7.02 L9.99 6.02 L9.95 4.76 L9.70 3.29 L9.27 1.68 L8.66 0 L7.88 -1.68 L6.95 -3.29 L5.88 -4.76 L4.69 -6.02 L3.42 -7.02 L2.08 -7.70 L0.70 -8.06 L-0.70 -8.06 L-2.08 -7.70 L-3.42 -7.02 L-4.69 -6.02 L-5.88 -4.76 L-6.95 -3.29 L-7.88 -1.68 L-8.66 0 L-9.27 1.68 L-9.70 3.29 L-9.95 4.76 L-9.99 6.02 L-9.85 7.02 L-9.51 7.70 L-8.99 8.06 L-8.29 8.06 L-7.43 7.70 L-6.43 7.02 L-5.30 6.02 L-4.07 4.76 L-2.76 3.29 L-1.39 1.68 L0 0 L1.39 -1.68 L2.76 -3.29 L4.07 -4.76 L5.30 -6.02 L6.43 -7.02 L7.43 -7.70 L8.29 -8.06 L8.99 -8.06 L9.51 -7.70 L9.85 -7.02 L9.99 -6.02 L9.95 -4.76 L9.70 -3.29 L9.27 -1.68 L8.66 0 L7.88 1.68 L6.95 3.29 L5.88 4.76 L4.69 6.02 L3.42 7.02 L2.08 7.70 L0.70 8.06 L-0.70 8.06 L-2.08 7.70 L-3.42 7.02 L-4.69 6.02 L-5.88 4.76 L-6.95 3.29 L-7.88 1.68 L-8.66 0 L-9.27 -1.68 L-9.70 -3.29 L-9.95 -4.76 L-9.99 -6.02 L-9.85 -7.02 L-9.51 -7.70 L-8.99 -8.06 L-8.29 -8.06 L-7.43 -7.70 L-6.43 -7.02 L-5.30 -6.02 L-4.07 -4.76 L-2.76 -3.29 L-1.39 -1.68 Z"
+-                    />
+-                </svg>
+-                <h1>Welcome to Ladybird</h1>
++                <h1>Welcome to Modo</h1>
+                 <p class="muted">You can change any of this later in Settings.</p>
+             </header>
+             <fieldset id="setup-options" disabled>
+@@ -144,7 +131,7 @@ SPDX-License-Identifier: BSD-2-Clause
+                         <label for="enable-update-checks">
+                             <h2 id="update-checks-title">Check for updates</h2>
+                             <p class="muted small description">
+-                                Ladybird tells you when a newer version is available. Shares your version and system
++                                Modo tells you when a newer version is available. Shares your version and system
+                                 type, without an identifier.
+                             </p>
+                         </label>
+diff --git a/Base/res/ladybird/about-pages/welcome.js b/Base/res/ladybird/about-pages/welcome.js
+index 5d36dc4bf36..3892c00f7e4 100644
+--- a/Base/res/ladybird/about-pages/welcome.js
++++ b/Base/res/ladybird/about-pages/welcome.js
+@@ -25,7 +25,7 @@ let settings;
+ let engines;
+ let features;
+ let initialized = false;
+-// Why the last attempt to make Ladybird the default browser failed, which is shown in place of the row's description.
++// Why the last attempt to make Modo the default browser failed, which is shown in place of the row's description.
+ let defaultBrowserFailure = null;
+ 
+ function setSearchEngineSettings(name, suggestions) {
+@@ -104,7 +104,7 @@ function updateColorTheme() {
+     for (const input of colorThemeInputs) input.checked = input.value === colorTheme;
+ }
+ 
+-// The row is only shown where the system can tell which browser is the default, and lets Ladybird become it.
++// The row is only shown where the system can tell which browser is the default, and lets Modo become it.
+ function updateDefaultBrowser() {
+     const isDefault = settings.defaultBrowser === "default";
+     const canMakeDefault = settings.defaultBrowser === "not-default";
+@@ -112,7 +112,7 @@ function updateDefaultBrowser() {
+     defaultBrowser.classList.toggle("hidden", !isDefault && !canMakeDefault);
+     defaultBrowserDescription.textContent =
+         defaultBrowserFailure ??
+-        (isDefault ? "Links from other apps open in Ladybird." : "Open links from other apps in Ladybird.");
++        (isDefault ? "Links from other apps open in Modo." : "Open links from other apps in Modo.");
+     makeDefaultBrowser.classList.toggle("hidden", !canMakeDefault);
+ 
+     // A control row is filled under the pointer, and a click anywhere on it reaches the control its label names. This
+diff --git a/Libraries/LibCore/BrowserVersion.h.in b/Libraries/LibCore/BrowserVersion.h.in
+index e1079974ad3..4fad335b717 100644
+--- a/Libraries/LibCore/BrowserVersion.h.in
++++ b/Libraries/LibCore/BrowserVersion.h.in
+@@ -8,6 +8,7 @@
+ 
+ #define BROWSER_VERSION "@LADYBIRD_BROWSER_VERSION@"
+ #define BROWSER_BUILD_CONFIGURATION "@CMAKE_BUILD_TYPE@"
++#define BROWSER_DISPLAY_NAME "@browser_display_name@"
+ #define BROWSER_PRODUCT_NAME "@browser_product_name@"
+ #define BROWSER_RELEASE_STAGE "@browser_release_stage@"
+ #define BROWSER_IS_RELEASE_BUILD @browser_is_release_build@
+diff --git a/Libraries/LibCore/CMakeLists.txt b/Libraries/LibCore/CMakeLists.txt
+index 6361ff1a2b7..3ee2622129c 100644
+--- a/Libraries/LibCore/CMakeLists.txt
++++ b/Libraries/LibCore/CMakeLists.txt
+@@ -133,7 +133,8 @@ if (NOT LADYBIRD_VERSION STREQUAL "")
+         set(browser_is_final_release 1)
+     endif()
+ endif()
+-string(JOIN " " browser_product_name "Modo" ${browser_release_stage})
++set(browser_display_name "Modo")
++string(JOIN " " browser_product_name "${browser_display_name}" ${browser_release_stage})
+ configure_file(BrowserVersion.h.in BrowserVersion.h @ONLY)
+ if (ENABLE_INSTALL_HEADERS)
+     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/BrowserVersion.h" COMPONENT Lagom_Development
+diff --git a/Libraries/LibWebView/Settings.cpp b/Libraries/LibWebView/Settings.cpp
+index 48e047d3ca6..3bb8b6f606f 100644
+--- a/Libraries/LibWebView/Settings.cpp
++++ b/Libraries/LibWebView/Settings.cpp
+@@ -128,7 +128,7 @@ static auto const& CONFIG_VARIABLE_DEFINITIONS = *new Array<ConfigVariableDefini
+         .id = ConfigVariableID::ShowAdvancedDebugMenu,
+         .name = "debug.ui.show_advanced_debug_menu"sv,
+         .title = "Show Debug menu"sv,
+-        .description = "Show the Debug menu, with tools for inspecting Ladybird itself."sv,
++        .description = "Show the Debug menu, with tools for inspecting Modo itself."sv,
+         .default_value = false,
+         .array_element_type = {},
+     },
+@@ -216,7 +216,7 @@ static auto const& CONFIG_VARIABLE_DEFINITIONS = *new Array<ConfigVariableDefini
+         .id = ConfigVariableID::OfferToTrustSelfSignedCertificates,
+         .name = "security.certificates.offer_to_trust_self_signed"sv,
+         .title = "Offer to trust self-signed certificates"sv,
+-        .description = "When a site presents a self-signed certificate, ask whether to trust it until Ladybird is closed, instead of refusing to connect. Meant for local and development servers: on a public site, a self-signed certificate may mean someone is intercepting the connection."sv,
++        .description = "When a site presents a self-signed certificate, ask whether to trust it until Modo is closed, instead of refusing to connect. Meant for local and development servers: on a public site, a self-signed certificate may mean someone is intercepting the connection."sv,
+         .default_value = false,
+         .array_element_type = {},
+     },
+@@ -224,7 +224,7 @@ static auto const& CONFIG_VARIABLE_DEFINITIONS = *new Array<ConfigVariableDefini
+         .id = ConfigVariableID::OfferToTrustInvalidCertificates,
+         .name = "security.certificates.offer_to_trust_invalid"sv,
+         .title = "Offer to trust any certificate that fails verification"sv,
+-        .description = "Also ask for certificates that fail verification for any other reason, such as one that has expired, was issued for another site, or comes from an issuer Ladybird doesn't trust. Any of these may mean someone is intercepting the connection."sv,
++        .description = "Also ask for certificates that fail verification for any other reason, such as one that has expired, was issued for another site, or comes from an issuer Modo doesn't trust. Any of these may mean someone is intercepting the connection."sv,
+         .default_value = false,
+         .array_element_type = {},
+         .depends_on = ConfigVariableID::OfferToTrustSelfSignedCertificates,
+diff --git a/Libraries/LibWebView/WebUI/CertificateUI.cpp b/Libraries/LibWebView/WebUI/CertificateUI.cpp
+index 767cd8691db..d2d6439a80c 100644
+--- a/Libraries/LibWebView/WebUI/CertificateUI.cpp
++++ b/Libraries/LibWebView/WebUI/CertificateUI.cpp
+@@ -43,9 +43,9 @@ static JsonArray certificate_error_reasons(BrowsingSession::CertificateException
+ 
+     JsonArray reasons;
+     if (has_flag(certificate.errors, SelfSigned))
+-        reasons.must_append("It is self-signed, or its chain ends at a self-signed root that Ladybird doesn't trust."sv);
++        reasons.must_append("It is self-signed, or its chain ends at a self-signed root that Modo doesn't trust."sv);
+     if (has_flag(certificate.errors, UnknownIssuer))
+-        reasons.must_append("It comes from an issuer that Ladybird doesn't know or doesn't trust."sv);
++        reasons.must_append("It comes from an issuer that Modo doesn't know or doesn't trust."sv);
+     if (has_flag(certificate.errors, Expired))
+         reasons.must_append("It has expired. If the date and time of this computer are wrong, correct them instead."sv);
+     if (has_flag(certificate.errors, NotYetValid))
+diff --git a/Libraries/LibWebView/WebUI/CrashReportsUI.cpp b/Libraries/LibWebView/WebUI/CrashReportsUI.cpp
+index c29db36f675..5a0b11c2c7d 100644
+--- a/Libraries/LibWebView/WebUI/CrashReportsUI.cpp
++++ b/Libraries/LibWebView/WebUI/CrashReportsUI.cpp
+@@ -35,7 +35,7 @@ static StringView plain_process_name(StringView process)
+         return "Video decoder"sv;
+     if (process == "ladybird-webrtc"sv || process == "WebRTCClient"sv)
+         return "WebRTC process"sv;
+-    return "Ladybird"sv;
++    return "Modo"sv;
+ }
+ 
+ static Optional<String> website_host(String const& website)
+diff --git a/Libraries/LibWebView/WebUI/SettingsUI.cpp b/Libraries/LibWebView/WebUI/SettingsUI.cpp
+index e019de82172..e018850b7c1 100644
+--- a/Libraries/LibWebView/WebUI/SettingsUI.cpp
++++ b/Libraries/LibWebView/WebUI/SettingsUI.cpp
+@@ -396,8 +396,8 @@ void SettingsUI::make_default_browser(JsonValue const&)
+         }
+ 
+         auto failure = result.system_message.has_value()
+-            ? MUST(String::formatted("Could not make Ladybird the default browser. The system reported: {}", *result.system_message))
+-            : "Could not make Ladybird the default browser. Choose it in your system settings instead."_string;
++            ? MUST(String::formatted("Could not make Modo the default browser. The system reported: {}", *result.system_message))
++            : "Could not make Modo the default browser. Choose it in your system settings instead."_string;
+         self->async_send_message("defaultBrowserResult"sv, move(failure));
+     });
+ }
+diff --git a/Tests/LibWebView/test-webdriver-default-browser.py b/Tests/LibWebView/test-webdriver-default-browser.py
+index 1930739fb7e..859fe94a429 100644
+--- a/Tests/LibWebView/test-webdriver-default-browser.py
++++ b/Tests/LibWebView/test-webdriver-default-browser.py
+@@ -37,7 +37,7 @@ CLICK = """
+ """
+ 
+ # What a headless browser answers, as it has no UI to ask the system.
+-FAILURE = "Could not make Ladybird the default browser. Choose it in your system settings instead."
++FAILURE = "Could not make Modo the default browser. Choose it in your system settings instead."
+ 
+ 
+ def run_test(webdriver_binary):
+@@ -118,7 +118,7 @@ def run_test(webdriver_binary):
+             )
+             assert row(settings_row) == {
+                 "shown": True,
+-                "text": "Ladybird cannot determine or set the default browser on this system.",
++                "text": "Modo cannot determine or set the default browser on this system.",
+                 "offersToMakeDefault": False,
+                 "labelNamesButton": False,
+                 "actsAsOneControl": False,
+@@ -150,7 +150,7 @@ def run_test(webdriver_binary):
+             report("default")
+             assert row(settings_row) == {
+                 "shown": True,
+-                "text": "Links from other apps open in Ladybird.",
++                "text": "Links from other apps open in Modo.",
+                 "offersToMakeDefault": False,
+                 "labelNamesButton": False,
+                 "actsAsOneControl": False,
+@@ -169,6 +169,7 @@ def run_test(webdriver_binary):
+             }
+ 
+             command("url", {"url": "about:welcome"})
++            assert script("return document.querySelector('h1').textContent") == "Welcome to Modo"
+             command(
+                 "execute/async",
+                 {
+@@ -190,7 +191,7 @@ def run_test(webdriver_binary):
+ 
+             offered = {
+                 "shown": True,
+-                "text": "Open links from other apps in Ladybird.",
++                "text": "Open links from other apps in Modo.",
+                 "offersToMakeDefault": True,
+                 "labelNamesButton": True,
+                 "actsAsOneControl": True,
+@@ -210,7 +211,7 @@ def run_test(webdriver_binary):
+             report("default")
+             assert row(welcome_row) == {
+                 "shown": True,
+-                "text": "Links from other apps open in Ladybird.",
++                "text": "Links from other apps open in Modo.",
+                 "offersToMakeDefault": False,
+                 "labelNamesButton": False,
+                 "actsAsOneControl": False,
+diff --git a/UI/Qt/VersionPage.cpp b/UI/Qt/VersionPage.cpp
+index 1760b34c493..60019592075 100644
+--- a/UI/Qt/VersionPage.cpp
++++ b/UI/Qt/VersionPage.cpp
+@@ -24,7 +24,7 @@ void VersionPage::received_message(String const& name, JsonValue const&)
+ 
+ void VersionPage::load_version_info()
+ {
+-    static NeverDestroyed<String> browser_name = String::from_utf8_without_validation({ BROWSER_NAME, __builtin_strlen(BROWSER_NAME) });
++    static NeverDestroyed<String> browser_name = String::from_utf8_without_validation({ BROWSER_DISPLAY_NAME, __builtin_strlen(BROWSER_DISPLAY_NAME) });
+     static NeverDestroyed<String> browser_version = String::from_utf8_without_validation({ BROWSER_VERSION, __builtin_strlen(BROWSER_VERSION) });
+     static NeverDestroyed<String> release_stage = String::from_utf8_without_validation({ BROWSER_RELEASE_STAGE, __builtin_strlen(BROWSER_RELEASE_STAGE) });
+     static NeverDestroyed<String> product_name = String::from_utf8_without_validation({ BROWSER_PRODUCT_NAME, __builtin_strlen(BROWSER_PRODUCT_NAME) });
