@@ -342,7 +342,7 @@ BrowserWindow::BrowserWindow(ProfileContext& profile, ProfileWindow& frame, Vect
     , m_profile(profile)
     , m_profile_window(frame)
     , m_is_private(is_private)
-    , m_tabs_container(new TabWidget(profile, is_private, this))
+    , m_tabs_container(new TabWidget(*this, is_private))
     , m_is_popup_window(is_popup_window)
 {
     // QMainWindow adds Qt::Window even with a parent. Workspaces must be embedded widgets in the shared frame.

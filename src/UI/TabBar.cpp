@@ -3672,9 +3672,10 @@ QLabel#LadybirdTabPreviewURL {{
         return handle->startSystemMove();
     }
 
-    TabWidget::TabWidget(ProfileContext& profile, WebView::IsPrivate is_private, QWidget *parent)
-        : QWidget(parent)
-        , m_profile(profile)
+    TabWidget::TabWidget(BrowserWindow& workspace, WebView::IsPrivate is_private)
+        : QWidget(&workspace)
+        , m_profile(workspace.profile_context())
+        , m_profile_window(workspace.profile_window())
     {
         // NB: The window is marked as private before any chrome inside it is made.
         if (is_private == WebView::IsPrivate::Yes)
@@ -3682,7 +3683,7 @@ QLabel#LadybirdTabPreviewURL {{
         if (auto *top_level_window = window(); top_level_window != this)
             top_level_window->installEventFilter(this);
 
-        m_vertical_tabs_expanded_width = m_profile.settings().tab_settings().vertical_tabs_expanded_width.value_or(VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH);
+        m_vertical_tabs_expanded_width = m_profile_window.vertical_tabs_expanded_width();
 
         m_tab_bar = new TabBar(this);
         setAcceptDrops(true);
@@ -3696,7 +3697,7 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_bar->setDrawBase(false);
         m_tab_bar->installEventFilter(this);
 
-        m_toolbar = new WindowToolbar(profile, is_private, this);
+        m_toolbar = new WindowToolbar(m_profile, is_private, this);
         m_toolbar->installEventFilter(this);
         m_stacked_widget = new QStackedWidget(this);
         m_page_column = new QWidget(this);
@@ -3767,7 +3768,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_dismiss_timer->start();
         m_all_tabs_last_pointer_position = position; });
 
-        m_profile_switcher = new ProfileSwitcher(profile, this);
+        m_profile_switcher = new ProfileSwitcher(m_profile, this);
         m_profile_switcher->installEventFilter(this);
 
         // The search button stays above New Tab in both sidebar widths.
@@ -4229,7 +4230,7 @@ QLabel#LadybirdTabPreviewURL {{
     void TabWidget::window_control_buttons_changed()
     {
         // The open sidebar may have widened to fit the earlier window controls.
-        m_vertical_tabs_expanded_width = m_profile.settings().tab_settings().vertical_tabs_expanded_width.value_or(VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH);
+        m_vertical_tabs_expanded_width = clamp(m_profile_window.vertical_tabs_expanded_width(), minimum_vertical_tabs_expanded_width(), VERTICAL_TABS_MAX_EXPANDED_WIDTH);
         rebuild_layout();
     }
 
@@ -4616,7 +4617,7 @@ QLabel#LadybirdTabPreviewURL {{
                 if (mouse_event->button() == Qt::LeftButton && m_vertical_tabs_expanded)
                 {
                     apply_vertical_tabs_expanded_width(VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH);
-                    persist_vertical_tabs_expanded_width();
+                    m_profile_window.set_vertical_tabs_expanded_width(m_vertical_tabs_expanded_width);
                     return true;
                 }
             }
@@ -4655,7 +4656,7 @@ QLabel#LadybirdTabPreviewURL {{
                 if (mouse_event->button() != Qt::LeftButton)
                     return QWidget::eventFilter(watched, event);
 
-                persist_vertical_tabs_expanded_width();
+                m_profile_window.set_vertical_tabs_expanded_width(m_vertical_tabs_expanded_width);
                 reset_resize_handle();
                 set_resize_handle_property(VERTICAL_TABS_RESIZE_HANDLE_HOVERED_PROPERTY, m_vertical_tabs_resize_handle->underMouse());
                 return true;
@@ -5451,16 +5452,6 @@ QLabel#LadybirdTabPreviewURL {{
 
         m_vertical_tabs_expanded_width = clamped_width;
         update_tab_layout();
-    }
-
-    void TabWidget::persist_vertical_tabs_expanded_width()
-    {
-        auto tab_settings = m_profile.settings().tab_settings();
-
-        using ValueType = decltype(tab_settings.vertical_tabs_expanded_width)::ValueType;
-        tab_settings.vertical_tabs_expanded_width = clamp(m_vertical_tabs_expanded_width, 0, NumericLimits<ValueType>::max());
-
-        m_profile.settings().set_tab_settings(tab_settings);
     }
 
     void TabWidget::set_resize_handle_property(char const *property, bool enabled)

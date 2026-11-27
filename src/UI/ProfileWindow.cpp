@@ -1,19 +1,31 @@
 #include "ProfileWindow.h"
 
+#include <LibCore/StandardPaths.h>
 #include <UI/BrowserWindow.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/ChromeLayout.h>
+#include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QSettings>
 #include <QStackedWidget>
 #include <QTimer>
 
 namespace Ladybird {
 
+static constexpr auto VERTICAL_TABS_EXPANDED_WIDTH_KEY = "sidebar/expandedWidth";
+
+static QSettings window_settings()
+{
+    return QSettings(qstring_from_ak_string(Core::StandardPaths::config_directory()) + "/Modo/Window.ini", QSettings::IniFormat);
+}
+
 ProfileWindow::ProfileWindow(bool is_private)
+    : m_vertical_tabs_expanded_width(window_settings().value(VERTICAL_TABS_EXPANDED_WIDTH_KEY, browser_chrome_layout_policy().expanded_sidebar_width).toInt())
 {
     setObjectName("ModoProfileWindow");
     setAttribute(Qt::WA_DeleteOnClose);
@@ -82,6 +94,7 @@ int ProfileWindow::workspace_count() const
 void ProfileWindow::activate_workspace(BrowserWindow& workspace)
 {
     VERIFY(&workspace.profile_window() == this);
+    workspace.tab_widget().apply_vertical_tabs_expanded_width(m_vertical_tabs_expanded_width);
     m_stack->setCurrentWidget(&workspace);
     workspace.QWidget::show();
     setWindowTitle(workspace.windowTitle());
@@ -96,6 +109,15 @@ void ProfileWindow::activate_workspace(BrowserWindow& workspace)
         if (tab->is_loaded())
             tab->view().setFocus(Qt::OtherFocusReason);
     }
+}
+
+void ProfileWindow::set_vertical_tabs_expanded_width(int width)
+{
+    if (m_vertical_tabs_expanded_width == width)
+        return;
+
+    m_vertical_tabs_expanded_width = width;
+    window_settings().setValue(VERTICAL_TABS_EXPANDED_WIDTH_KEY, width);
 }
 
 bool ProfileWindow::event(QEvent* event)

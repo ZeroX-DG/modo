@@ -58,8 +58,10 @@ namespace Ladybird
 {
 
     class AllTabsPopover;
+    class BrowserWindow;
     class LadybirdButton;
     class ProfileSwitcher;
+    class ProfileWindow;
 
     class TabBarButton;
     class TabMicrophoneIndicator;
@@ -326,7 +328,7 @@ namespace Ladybird
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        TabWidget(ProfileContext&, WebView::IsPrivate, QWidget *parent);
+        TabWidget(BrowserWindow&, WebView::IsPrivate);
 
         TabBar *tab_bar() const { return m_tab_bar; }
 
@@ -387,6 +389,7 @@ namespace Ladybird
         void update_window_button_icons();
         void set_vertical_tabs_enabled(bool);
         void set_vertical_tabs_expanded(bool);
+        void apply_vertical_tabs_expanded_width(int width);
         void set_vertical_tabs_expand_on_hover(bool);
         // How strongly the vertical tabs' titles show, which they don't for long once the sidebar starts to collapse.
         qreal vertical_tab_title_opacity() const;
@@ -450,8 +453,6 @@ namespace Ladybird
         void paint_vertical_tabs_column();
         void update_toolbar_window_controls_visibility();
         int current_vertical_tabs_width() const;
-        void apply_vertical_tabs_expanded_width(int width);
-        void persist_vertical_tabs_expanded_width();
         void update_vertical_tabs_resize_handle();
         void update_vertical_tabs_content_separator();
         void set_resize_handle_property(char const *property, bool enabled);
@@ -497,6 +498,7 @@ namespace Ladybird
         QToolButton *m_close_window_button{nullptr};
         QWidget *m_window_controls{nullptr};
         ProfileContext& m_profile;
+        ProfileWindow& m_profile_window;
         WindowToolbar *m_toolbar{nullptr};
         BookmarksBarContainer *m_bookmarks_bar{nullptr};
         QWidget* m_notification_bar_column { nullptr };

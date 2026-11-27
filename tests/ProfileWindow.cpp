@@ -10,6 +10,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QMouseEvent>
 #include <QTimer>
 #include <QToolButton>
 
@@ -56,13 +57,35 @@ int main(int argc, char** argv)
         }
         VERIFY_NOT_REACHED();
     };
+    auto sidebar_width = [](BrowserWindow& workspace) {
+        auto* sidebar = workspace.findChild<QWidget*>("LadybirdVerticalTabBar");
+        VERIFY(sidebar);
+        return sidebar->width();
+    };
+    auto resize_sidebar = [&](BrowserWindow& workspace, int width) {
+        auto* handle = workspace.findChild<QWidget*>("LadybirdVerticalTabsResizeHandle");
+        VERIFY(handle && handle->isVisible());
+        auto position = handle->rect().center();
+        auto start = handle->mapToGlobal(position);
+        auto end = start + QPoint(width - sidebar_width(workspace), 0);
+        QMouseEvent press(QEvent::MouseButtonPress, position, start, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(handle, &press);
+        QMouseEvent move(QEvent::MouseMove, position, end, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(handle, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, position, end, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(handle, &release);
+        VERIFY(sidebar_width(workspace) == width);
+    };
 
     QTimer::singleShot(1500, &frame, [&] {
+        VERIFY(sidebar_width(work) == 260);
+        resize_sidebar(work, 280);
         click_profile(work, "personal");
         auto* personal = frame.active_workspace();
         VERIFY(personal && personal != &work);
         VERIFY(!personal->isWindow());
         VERIFY(personal->window() == &frame);
+        VERIFY(sidebar_width(*personal) == 280);
         VERIFY(personal->profile_context().identifier() == "personal");
         VERIFY(&personal->profile_window() == &frame);
         VERIFY(frame.workspace_count() == 2);
@@ -78,13 +101,16 @@ int main(int argc, char** argv)
         VERIFY(work.tab_count() == 2);
         auto* personal_tab = personal->current_tab();
         QTimer::singleShot(1500, &frame, [&, personal, personal_tab] {
+            resize_sidebar(*personal, 330);
             click_profile(*personal, "work");
             VERIFY(frame.active_workspace() == &work);
+            VERIFY(sidebar_width(work) == 330);
             VERIFY(work.current_tab() == original_tab);
             VERIFY(work.tab_count() == 2);
             check_frame();
             click_profile(work, "personal");
             VERIFY(frame.active_workspace() == personal);
+            VERIFY(sidebar_width(*personal) == 330);
             VERIFY(personal->current_tab() == personal_tab);
             check_frame();
             if (auto snapshot = qEnvironmentVariable("MODO_PROFILE_WINDOW_SNAPSHOT"); !snapshot.isEmpty())

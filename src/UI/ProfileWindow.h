@@ -25,6 +25,8 @@ public:
     BrowserWindow* workspace_for(ProfileContext&) const;
     int workspace_count() const;
     bool is_closing() const { return m_closing; }
+    int vertical_tabs_expanded_width() const { return m_vertical_tabs_expanded_width; }
+    void set_vertical_tabs_expanded_width(int);
 
 protected:
     bool event(QEvent*) override;
@@ -37,6 +39,7 @@ private:
     QStackedWidget* m_stack { nullptr };
     QVector<QPointer<BrowserWindow>> m_workspaces;
     QPointer<BrowserWindow> m_before_close;
+    int m_vertical_tabs_expanded_width;
     bool m_checking_close { false };
     bool m_closing { false };
     bool m_destroying { false };

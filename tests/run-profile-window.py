@@ -1,3 +1,5 @@
+import configparser
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -17,12 +19,22 @@ def run_case(shutdown):
             path = root / folder
             path.mkdir(mode=0o700)
             environment[variable] = str(path)
-        for name in ["work", "personal"]:
+        window_settings = root / "config" / "Modo" / "Window.ini"
+        window_settings.parent.mkdir()
+        window_settings.write_text("[sidebar]\nexpandedWidth=260\n")
+        for name, legacy_width in [("work", 200), ("personal", 390)]:
             (root / "data" / "Ladybird" / "Profiles" / name).mkdir(parents=True)
+            profile_config = root / "config" / "Ladybird" / "Profiles" / name
+            profile_config.mkdir(parents=True)
+            settings = {"tabs": {"verticalTabsExpandedWidth": legacy_width}}
+            (profile_config / "Settings.json").write_text(json.dumps(settings))
         result = subprocess.run([sys.argv[1], "--profile", "work"], env=environment, capture_output=True, text=True, timeout=45)
         print(result.stdout)
         print(result.stderr, file=sys.stderr)
         assert result.returncode == 0, f"Profile window integration failed ({result.returncode})"
+        preferences = configparser.ConfigParser()
+        preferences.read(window_settings)
+        assert preferences.getint("sidebar", "expandedWidth") == 330
         for name in ["work", "personal"]:
             with sqlite3.connect(root / "data" / "Ladybird" / "Profiles" / name / "Sessions.db") as database:
                 assert database.execute("PRAGMA quick_check").fetchone()[0] == "ok"
