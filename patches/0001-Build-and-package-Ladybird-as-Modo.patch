@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 02:08:01 +1300
+Subject: [PATCH] Build and package Ladybird as Modo
+
+---
+ Libraries/LibCore/CMakeLists.txt |  2 +-
+ Meta/CMake/cmake_options.cmake   |  2 +-
+ Meta/CMake/environment.cmake     |  2 +-
+ Meta/Utils/vcpkg_deps.py         |  2 +-
+ Meta/ladybird.py                 | 10 +++++-----
+ UI/CMakeLists.txt                |  7 ++++---
+ UI/Info.plist                    | 14 +++++++-------
+ UI/cmake/InstallRules.cmake      | 14 +++++++-------
+ 8 files changed, 27 insertions(+), 26 deletions(-)
+
+diff --git a/Libraries/LibCore/CMakeLists.txt b/Libraries/LibCore/CMakeLists.txt
+index c10e5199597..6361ff1a2b7 100644
+--- a/Libraries/LibCore/CMakeLists.txt
++++ b/Libraries/LibCore/CMakeLists.txt
+@@ -133,7 +133,7 @@ if (NOT LADYBIRD_VERSION STREQUAL "")
+         set(browser_is_final_release 1)
+     endif()
+ endif()
+-string(JOIN " " browser_product_name "Ladybird" ${browser_release_stage})
++string(JOIN " " browser_product_name "Modo" ${browser_release_stage})
+ configure_file(BrowserVersion.h.in BrowserVersion.h @ONLY)
+ if (ENABLE_INSTALL_HEADERS)
+     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/BrowserVersion.h" COMPONENT Lagom_Development
+diff --git a/Meta/CMake/cmake_options.cmake b/Meta/CMake/cmake_options.cmake
+index 6fce69f0a29..b26b0673a76 100644
+--- a/Meta/CMake/cmake_options.cmake
++++ b/Meta/CMake/cmake_options.cmake
+@@ -37,7 +37,7 @@ option(LADYBIRD_BUILD_QT "Build and bundle Qt with vcpkg on Linux" OFF)
+ option(ENABLE_INSTALL_HEADERS "Enable installing headers" ON)
+ option(ENABLE_INSTALL_FREEDESKTOP_FILES "Enable installing .desktop and .service files" ${freedesktop_files_default})
+ option(LADYBIRD_ENABLE_CPPTRACE "Enable use of cpptrace as the default library for stacktraces. If not available falls back to backtrace.h" ON)
+-option(LADYBIRD_ENABLE_UPDATE_CHECK "Check for newer releases of Ladybird" ON)
++option(LADYBIRD_ENABLE_UPDATE_CHECK "Check for newer releases of Ladybird" OFF)
+ option(LADYBIRD_ENABLE_SPARKLE "Update the macOS app with Sparkle" ON)
+ if (NOT LADYBIRD_ENABLE_UPDATE_CHECK)
+     # Sparkle only installs the releases that the update check finds.
+diff --git a/Meta/CMake/environment.cmake b/Meta/CMake/environment.cmake
+index 4d7d3d04c79..b27c5106dbe 100644
+--- a/Meta/CMake/environment.cmake
++++ b/Meta/CMake/environment.cmake
+@@ -27,7 +27,7 @@ if (DEFINED LADYBIRD_VCPKG_TYPE)
+     if (LADYBIRD_BUILD_QT AND (NOT DEFINED ENABLE_GUI_TARGETS OR ENABLE_GUI_TARGETS))
+         list(APPEND VCPKG_MANIFEST_FEATURES "qt")
+     endif()
+-    if ((NOT DEFINED LADYBIRD_ENABLE_UPDATE_CHECK OR LADYBIRD_ENABLE_UPDATE_CHECK)
++    if (LADYBIRD_ENABLE_UPDATE_CHECK
+         AND (NOT DEFINED LADYBIRD_ENABLE_SPARKLE OR LADYBIRD_ENABLE_SPARKLE))
+         list(APPEND VCPKG_MANIFEST_FEATURES "sparkle")
+     endif()
+diff --git a/Meta/Utils/vcpkg_deps.py b/Meta/Utils/vcpkg_deps.py
+index 76359a92b08..6cd0d1d7ad9 100644
+--- a/Meta/Utils/vcpkg_deps.py
++++ b/Meta/Utils/vcpkg_deps.py
+@@ -28,7 +28,7 @@ from Utils.host_platform import Platform  # noqa: E402
+ # to select it. Keep in sync with Meta/CMake/environment.cmake.
+ MANIFEST_FEATURE_OPTIONS = {
+     "qt": {"LADYBIRD_BUILD_QT": False, "ENABLE_GUI_TARGETS": True},
+-    "sparkle": {"LADYBIRD_ENABLE_UPDATE_CHECK": True, "LADYBIRD_ENABLE_SPARKLE": True},
++    "sparkle": {"LADYBIRD_ENABLE_UPDATE_CHECK": False, "LADYBIRD_ENABLE_SPARKLE": True},
+ }
+ 
+ # The lists in Meta/CMake of the ports that distribution builds link dynamically. Keep in sync with
+diff --git a/Meta/ladybird.py b/Meta/ladybird.py
+index ade39938db2..ba83000fe5f 100755
+--- a/Meta/ladybird.py
++++ b/Meta/ladybird.py
+@@ -477,9 +477,9 @@ HELPER_EXECUTABLE_NAMES = {
+ 
+ 
+ def executable_path(host_system: HostSystem, build_dir: Path, target: str) -> Path:
+-    name = HELPER_EXECUTABLE_NAMES.get(target, target)
++    name = HELPER_EXECUTABLE_NAMES.get(target, "Modo" if target == "ladybird" else target)
+     if host_system == HostSystem.macOS and (target == "ladybird" or target in HELPER_EXECUTABLE_NAMES):
+-        return build_dir.joinpath("bin", "Ladybird.app", "Contents", "MacOS", name)
++        return build_dir.joinpath("bin", "Modo.app", "Contents", "MacOS", name)
+     # Elsewhere, the helpers are built into libexec, except on Windows, where everything is next to the browser.
+     if host_system != HostSystem.Windows and target in HELPER_EXECUTABLE_NAMES and target != "WebDriver":
+         return build_dir.joinpath("libexec", name)
+@@ -509,9 +509,9 @@ def debug_main(host_system: HostSystem, build_dir: Path, target: str, debugger:
+         gdb_args.extend(["-ex" if debugger == "gdb" else "-o", cmd])
+ 
+     if target == "ladybird" and host_system == HostSystem.macOS:
+-        gdb_args.append(str(build_dir.joinpath("bin", "Ladybird.app")))
++        gdb_args.append(str(build_dir.joinpath("bin", "Modo.app")))
+     elif host_system == HostSystem.Windows:
+-        gdb_args.append(str(build_dir.joinpath("bin", HELPER_EXECUTABLE_NAMES.get(target, target) + ".exe")))
++        gdb_args.append(str(build_dir.joinpath("bin", HELPER_EXECUTABLE_NAMES.get(target, "Modo" if target == "ladybird" else target) + ".exe")))
+     else:
+         gdb_args.append(str(executable_path(host_system, build_dir, target)))
+ 
+@@ -526,7 +526,7 @@ def profile_main(host_system: HostSystem, build_dir: Path, target: str, args: li
+     valgrind_args = ["valgrind", "--tool=callgrind", "--instr-atstart=yes"]
+ 
+     if target == "ladybird" and host_system == HostSystem.macOS:
+-        valgrind_args.append(str(build_dir.joinpath("bin", "Ladybird.app")))
++        valgrind_args.append(str(build_dir.joinpath("bin", "Modo.app")))
+     else:
+         valgrind_args.append(str(executable_path(host_system, build_dir, target)))
+ 
+diff --git a/UI/CMakeLists.txt b/UI/CMakeLists.txt
+index 524499cab6e..8fcf16527fe 100644
+--- a/UI/CMakeLists.txt
++++ b/UI/CMakeLists.txt
+@@ -22,7 +22,7 @@ if (APPLE)
+     # NB: The application bundle is put together here rather than by CMake, which would name the bundle after the
+     #     executable. The executable shares its lowercase name with the other platforms, so that pgrep finds it along
+     #     with the helpers, which live next to it.
+-    set(LADYBIRD_BUNDLE_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Ladybird.app")
++    set(LADYBIRD_BUNDLE_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Modo.app")
+ endif()
+ 
+ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
+@@ -50,7 +50,7 @@ endif()
+ 
+ function(create_ladybird_bundle target_name)
+     set_target_properties(${target_name} PROPERTIES
+-        OUTPUT_NAME "ladybird"
++        OUTPUT_NAME "Modo"
+         WIN32_EXECUTABLE TRUE
+     )
+ 
+@@ -58,7 +58,7 @@ function(create_ladybird_bundle target_name)
+         set(bundle_dir "${LADYBIRD_BUNDLE_DIR}")
+         set_target_properties(${target_name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${bundle_dir}/Contents/MacOS")
+ 
+-        set(MACOSX_BUNDLE_GUI_IDENTIFIER ${LADYBIRD_BUNDLE_IDENTIFIER})
++        set(MACOSX_BUNDLE_GUI_IDENTIFIER org.modo.Modo)
+         set(MACOSX_BUNDLE_BUNDLE_VERSION ${LADYBIRD_BROWSER_VERSION})
+         set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${LADYBIRD_BROWSER_VERSION})
+         set(info_plist "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-Info.plist")
+@@ -185,6 +185,7 @@ target_link_libraries(${LADYBIRD_TARGET} OpenSSL::Crypto OpenSSL::SSL)
+ 
+ target_include_directories(${LADYBIRD_TARGET} ${CMAKE_CURRENT_BINARY_DIR})
+ target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR})
++target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR}/../src)
+ target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR}/Services/)
+ 
+ if(WIN32)
+diff --git a/UI/Info.plist b/UI/Info.plist
+index 996a8bf4af0..3be7c507ccb 100644
+--- a/UI/Info.plist
++++ b/UI/Info.plist
+@@ -11,15 +11,15 @@
+         <key>CFBundlePackageType</key>
+         <string>APPL</string>
+         <key>CFBundleGetInfoString</key>
+-        <string>Ladybird</string>
++        <string>Modo</string>
+         <key>CFBundleName</key>
+-        <string>Ladybird</string>
++        <string>Modo</string>
+         <key>CFBundleDisplayName</key>
+-        <string>Ladybird</string>
++        <string>Modo</string>
+         <key>CFBundleSignature</key>
+         <string></string>
+         <key>CFBundleExecutable</key>
+-        <string>ladybird</string>
++        <string>Modo</string>
+         <key>CFBundleIdentifier</key>
+         <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+         <key>CFBundleShortVersionString</key>
+@@ -33,11 +33,11 @@
+         <key>NSHighResolutionCapable</key>
+         <string>True</string>
+         <key>NSLocationUsageDescription</key>
+-        <string>Ladybird needs your location to provide it to websites that request geolocation access.</string>
++        <string>Modo needs your location to provide it to websites that request geolocation access.</string>
+         <key>NSLocationWhenInUseUsageDescription</key>
+-        <string>Ladybird needs your location to provide it to websites that request geolocation access.</string>
++        <string>Modo needs your location to provide it to websites that request geolocation access.</string>
+         <key>NSMicrophoneUsageDescription</key>
+-        <string>Ladybird needs access to your microphone to provide audio capture to websites that request it.</string>
++        <string>Modo needs access to your microphone to provide audio capture to websites that request it.</string>
+         <key>CFBundleDocumentTypes</key>
+         <array>
+             <dict>
+diff --git a/UI/cmake/InstallRules.cmake b/UI/cmake/InstallRules.cmake
+index b20e9f26925..55d96c23f9c 100644
+--- a/UI/cmake/InstallRules.cmake
++++ b/UI/cmake/InstallRules.cmake
+@@ -5,7 +5,7 @@ include(GNUInstallDirs)
+ set(package Ladybird)
+ 
+ if (APPLE)
+-    set(ladybird_executable_install_dir bundle/Ladybird.app/Contents/MacOS)
++    set(ladybird_executable_install_dir bundle/Modo.app/Contents/MacOS)
+     set(ladybird_helper_install_dir ${ladybird_executable_install_dir})
+ else()
+     set(ladybird_executable_install_dir ${CMAKE_INSTALL_BINDIR})
+@@ -70,7 +70,7 @@ list(REMOVE_ITEM all_required_lagom_libraries ladybird)
+ if (APPLE)
+     # The build puts the application bundle together around the executables, and the install does the same with the
+     # parts of it that the build made.
+-    set(bundle_contents_dir bundle/Ladybird.app/Contents)
++    set(bundle_contents_dir bundle/Modo.app/Contents)
+     install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Info.plist" DESTINATION ${bundle_contents_dir} COMPONENT ladybird_Runtime)
+     install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Resources/app_icon.icns" DESTINATION ${bundle_contents_dir}/Resources
+         COMPONENT ladybird_Runtime)
+@@ -87,7 +87,7 @@ if (APPLE)
+     # Copy the shared libraries from lib/ to Ladybird.app/Contents/lib. Static libraries are linked into the executables,
+     # so nothing loads them from the bundle.
+     install(CODE "
+-    set(contents_dir \$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bundle/Ladybird.app/Contents)
++    set(contents_dir \$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bundle/Modo.app/Contents)
+     set(lib_dir \$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR})
+     if (IS_ABSOLUTE ${CMAKE_INSTALL_LIBDIR})
+       set(lib_dir \$ENV{DESTDIR}${CMAKE_INSTALL_LIBDIR})
+@@ -122,9 +122,9 @@ if (vcpkg_runtime_dependencies)
+     set(vcpkg_library_install_dir ${CMAKE_INSTALL_LIBDIR})
+     set(qt_plugins "")
+     if (APPLE)
+-        set(vcpkg_library_install_dir bundle/Ladybird.app/Contents/lib)
+-        set(qt_plugins_dir bundle/Ladybird.app/Contents/PlugIns)
+-        set(qt_conf_dir bundle/Ladybird.app/Contents/Resources)
++        set(vcpkg_library_install_dir bundle/Modo.app/Contents/lib)
++        set(qt_plugins_dir bundle/Modo.app/Contents/PlugIns)
++        set(qt_conf_dir bundle/Modo.app/Contents/Resources)
+         set(qt_conf_plugins PlugIns)
+ 
+         get_target_property(qt_core_type Qt6::Core TYPE)
+@@ -360,7 +360,7 @@ endif()
+ # and the debug symbols to the rest of the system.
+ if (LINUX)
+     set(system_integration_dir "${CMAKE_CURRENT_BINARY_DIR}/system_integration")
+-    set(packaged_ladybird "${LADYBIRD_PACKAGE_INSTALL_PREFIX}/bin/ladybird")
++    set(packaged_ladybird "${LADYBIRD_PACKAGE_INSTALL_PREFIX}/bin/Modo")
+     foreach (file IN ITEMS org.ladybird.Ladybird.desktop org.ladybird.Ladybird.service)
+         file(READ "${FREEDESKTOP_RESOURCE_DIR}/${file}" contents)
+         string(REGEX REPLACE "Exec=ladybird( |\n|$)" "Exec=${packaged_ladybird}\\1" contents "${contents}")

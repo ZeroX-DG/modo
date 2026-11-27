@@ -1,10 +1,14 @@
 [tasks.dev]
-description = "Run the dev set up and spawn modo browser in dev mode"
+description = "Set up Ladybird and run Modo in dev mode"
 run = "./scripts/run-dev.sh"
 
+[tasks.setup-ladybird]
+description = "Check out the pinned Ladybird revision and apply the ordered Modo patches"
+run = "./scripts/patches.sh apply"
+
 [tasks.sync-ladybird]
-description = "Update Ladybird from upstream and regenerate Modo patches"
-usage = 'flag "--build" help="Build Ladybird after syncing"'
+description = "Rebase Modo's patch series onto Ladybird upstream"
+usage = 'flag "--build" help="Build Modo and run the profile tests before saving"'
 run = '''
 if [ "${usage_build:-false}" = "true" ]; then
     ./scripts/sync-ladybird.sh --build

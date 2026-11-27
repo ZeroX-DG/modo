@@ -23,14 +23,38 @@ profile by launching Ladybird with `--profile <name>`.
 Custom-path and temporary profiles appear as the current profile when in use;
 they are not registered for discovery in other windows.
 
-Update Ladybird to the latest upstream `master` with `mise run sync-ladybird`.
-The script backs up local Ladybird changes, fast-forwards upstream, reapplies
-Modo's changes, and regenerates `patches/`. It retains the backup commit and
-stash, and stops if changes conflict. Resolve any reported conflicts and stage
-the resolved files in `ladybird/`, then run `./scripts/patches.sh generate`.
-Review and commit the updated patches in the Modo repository.
-The custom code in `src/UI/` may also need adapting to upstream API changes.
+## Working on Ladybird
 
-Use `mise run sync-ladybird --build` to build afterward, or run `mise run dev`
-separately to build and launch the browser.
+`mise run setup-ladybird` checks out the upstream commit in
+`ladybird-revision` and applies the numbered patches in `patches/` to the
+local `modo/patches` branch. `mise run dev` runs setup before building and
+launching Modo. You can build with local edits on that branch as long as the
+saved series stays the same. Setup preserves local changes and unpublished
+commits when switching between saved series.
+
+Make Ladybird changes in `ladybird/` and commit them on `modo/patches`.
+Use `git -C ladybird rebase -i "$(cat ladybird-revision)"` to reorder or squash
+commits. Run `./scripts/patches.sh generate` from Modo to export the whole
+series. Git numbers the patches in commit order, and setup applies them in
+that order. Commit the exported patches along with any related Modo source
+changes.
+
+If you have an older checkout with the file-based patches applied, save the
+Ladybird changes with `git -C ladybird stash push --include-untracked` before
+running setup. Compare the stash with the new branch if you had additional
+Ladybird edits.
+
+## Updating Ladybird
+
+`mise run sync-ladybird` fetches upstream `master` and rebases the saved
+patches in a temporary worktree. If a conflict occurs, edit and stage the
+files in the reported worktree and run the printed `git rebase --continue`
+command until the rebase finishes. Then run the printed sync command to save
+the result. The custom code in `src/UI/` may also need adapting to upstream
+API changes.
+
+Pass `--build` to build Modo and run the profile tests before saving the
+updated series. A failed build leaves the temporary worktree available. Once
+the changes are ready, review and commit `ladybird-revision` and `patches/`
+together. [Profile test commands](docs/ProfileContexts.md)
 

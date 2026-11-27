@@ -1,7 +1,17 @@
-diff --git a/ladybird/Libraries/LibWebView/Settings.cpp b/ladybird/Libraries/LibWebView/Settings.cpp
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 02:08:02 +1300
+Subject: [PATCH] Apply Modo bookmark bar and sidebar defaults
+
+---
+ Libraries/LibWebView/Settings.cpp | 5 -----
+ Libraries/LibWebView/Settings.h   | 2 +-
+ 2 files changed, 1 insertion(+), 6 deletions(-)
+
+diff --git a/Libraries/LibWebView/Settings.cpp b/Libraries/LibWebView/Settings.cpp
 index c8f3d10d59d..48e047d3ca6 100644
---- a/ladybird/Libraries/LibWebView/Settings.cpp
-+++ b/ladybird/Libraries/LibWebView/Settings.cpp
+--- a/Libraries/LibWebView/Settings.cpp
++++ b/Libraries/LibWebView/Settings.cpp
 @@ -60,7 +60,6 @@ static constexpr auto VERTICAL_TABS_ENABLED_KEY = "verticalTabsEnabled"sv;
  static constexpr auto VERTICAL_TABS_EXPANDED_KEY = "verticalTabsExpanded"sv;
  static constexpr auto VERTICAL_TABS_EXPAND_ON_HOVER_KEY = "verticalTabsExpandOnHover"sv;
@@ -28,3 +38,16 @@ index c8f3d10d59d..48e047d3ca6 100644
      if (auto everything_in_sidebar = settings.as_object().get_bool(EVERYTHING_IN_SIDEBAR_KEY); everything_in_sidebar.has_value())
          tab_settings.everything_in_sidebar = *everything_in_sidebar;
      if (auto minutes = settings.as_object().get_integer<u32>(DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY); minutes.has_value())
+diff --git a/Libraries/LibWebView/Settings.h b/Libraries/LibWebView/Settings.h
+index d58b3f41c02..cac15b2d531 100644
+--- a/Libraries/LibWebView/Settings.h
++++ b/Libraries/LibWebView/Settings.h
+@@ -67,7 +67,7 @@ enum class ColorTheme : u8 {
+ struct Appearance {
+     bool show_menu_bar { false };
+     bool always_show_scrollbars { false };
+-    ShowBookmarksBar show_bookmarks_bar { ShowBookmarksBar::Never };
++    ShowBookmarksBar show_bookmarks_bar { ShowBookmarksBar::OnHover };
+     ThemePreference interface_theme { ThemePreference::System };
+     ThemePreference website_color_scheme { ThemePreference::System };
+     ColorTheme color_theme { ColorTheme::Neutral };

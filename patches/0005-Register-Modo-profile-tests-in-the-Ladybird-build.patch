@@ -1,7 +1,16 @@
-diff --git a/ladybird/Tests/UI/Qt/CMakeLists.txt b/ladybird/Tests/UI/Qt/CMakeLists.txt
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 02:08:02 +1300
+Subject: [PATCH] Register Modo profile tests in the Ladybird build
+
+---
+ Tests/UI/Qt/CMakeLists.txt | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/Tests/UI/Qt/CMakeLists.txt b/Tests/UI/Qt/CMakeLists.txt
 index 7b40ad62bce..a6768bd71bf 100644
---- a/ladybird/Tests/UI/Qt/CMakeLists.txt
-+++ b/ladybird/Tests/UI/Qt/CMakeLists.txt
+--- a/Tests/UI/Qt/CMakeLists.txt
++++ b/Tests/UI/Qt/CMakeLists.txt
 @@ -27,6 +27,8 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
  )
  
