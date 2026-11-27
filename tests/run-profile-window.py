@@ -22,11 +22,14 @@ def run_case(shutdown):
         window_settings = root / "config" / "Modo" / "Window.ini"
         window_settings.parent.mkdir()
         window_settings.write_text("[sidebar]\nexpandedWidth=260\n")
-        for name, legacy_width in [("work", 200), ("personal", 390)]:
+        for name, legacy_width, interface_theme, color_theme in [("work", 200, "light", "harbor"), ("personal", 390, "dark", "cherry")]:
             (root / "data" / "Ladybird" / "Profiles" / name).mkdir(parents=True)
             profile_config = root / "config" / "Ladybird" / "Profiles" / name
             profile_config.mkdir(parents=True)
-            settings = {"tabs": {"verticalTabsExpandedWidth": legacy_width}}
+            settings = {
+                "tabs": {"verticalTabsExpandedWidth": legacy_width},
+                "appearance": {"interfaceTheme": interface_theme, "colorTheme": color_theme},
+            }
             (profile_config / "Settings.json").write_text(json.dumps(settings))
         result = subprocess.run([sys.argv[1], "--profile", "work"], env=environment, capture_output=True, text=True, timeout=45)
         print(result.stdout)

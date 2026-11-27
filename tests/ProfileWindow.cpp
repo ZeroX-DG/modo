@@ -6,6 +6,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Tab.h>
+#include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 
 #include <QAction>
@@ -96,6 +97,9 @@ int main(int argc, char** argv)
     QTimer::singleShot(1500, &frame, [&] {
         check_profile_order(work, false);
         VERIFY(sidebar_width(work) == 260);
+        VERIFY(!Theme::is_dark());
+        auto work_accent = Theme::accent();
+        VERIFY(work_accent.blue() > work_accent.red());
         resize_sidebar(work, 280);
         click_profile(work, "personal");
         auto* personal = frame.active_workspace();
@@ -103,6 +107,9 @@ int main(int argc, char** argv)
         VERIFY(!personal->isWindow());
         VERIFY(personal->window() == &frame);
         VERIFY(sidebar_width(*personal) == 280);
+        VERIFY(Theme::is_dark());
+        auto personal_accent = Theme::accent();
+        VERIFY(personal_accent.red() > personal_accent.blue());
         VERIFY(personal->profile_context().identifier() == "personal");
         VERIFY(&personal->profile_window() == &frame);
         VERIFY(frame.workspace_count() == 2);
@@ -117,13 +124,15 @@ int main(int argc, char** argv)
         VERIFY(personal->tab_count() == 2);
         VERIFY(work.tab_count() == 2);
         auto* personal_tab = personal->current_tab();
-        QTimer::singleShot(1500, &frame, [&, personal, personal_tab] {
+        QTimer::singleShot(1500, &frame, [&, personal, personal_tab, work_accent, personal_accent] {
             check_profile_order(*personal, true);
             resize_sidebar(*personal, 330);
             click_profile(*personal, "work");
             VERIFY(frame.active_workspace() == &work);
             check_profile_order(work, false);
             VERIFY(sidebar_width(work) == 330);
+            VERIFY(!Theme::is_dark());
+            VERIFY(Theme::accent() == work_accent);
             VERIFY(work.current_tab() == original_tab);
             VERIFY(work.tab_count() == 2);
             check_frame();
@@ -131,6 +140,8 @@ int main(int argc, char** argv)
             VERIFY(frame.active_workspace() == personal);
             check_profile_order(*personal, true);
             VERIFY(sidebar_width(*personal) == 330);
+            VERIFY(Theme::is_dark());
+            VERIFY(Theme::accent() == personal_accent);
             VERIFY(personal->current_tab() == personal_tab);
             check_frame();
             if (auto snapshot = qEnvironmentVariable("MODO_PROFILE_WINDOW_SNAPSHOT"); !snapshot.isEmpty())

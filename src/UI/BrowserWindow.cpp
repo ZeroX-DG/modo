@@ -1705,6 +1705,7 @@ bool BrowserWindow::event(QEvent* event)
 
     if (event->type() == QEvent::WindowActivate) {
         Application::the().set_active_window(*this);
+        apply_profile_theme();
         Application::the().report_active_view();
         // A quit raises and closes windows in its own order, so the restore order keeps how they were used before it.
         if (!Application::the().is_quit_in_progress())
@@ -1979,10 +1980,17 @@ void BrowserWindow::changeEvent(QEvent* event)
     QWidget::changeEvent(event);
 }
 
+void BrowserWindow::apply_profile_theme()
+{
+    auto const& appearance = profile_context().settings().appearance();
+    SystemAppearance::the().apply_interface_theme(appearance.interface_theme);
+    SystemAppearance::the().apply_color_theme(appearance.color_theme);
+}
+
 void BrowserWindow::appearance_changed()
 {
-    SystemAppearance::the().apply_interface_theme(profile_context().settings().appearance().interface_theme);
-    SystemAppearance::the().apply_color_theme(profile_context().settings().appearance().color_theme);
+    if (Application::the().active_window_if_any() == this)
+        apply_profile_theme();
     update_menu_bar_visibility();
 
     m_tabs_container->update_bookmarks_bar_visibility();
