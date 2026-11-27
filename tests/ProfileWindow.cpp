@@ -50,12 +50,28 @@ int main(int argc, char** argv)
     };
     auto click_profile = [](BrowserWindow& workspace, QString const& name) {
         for (auto* button : workspace.findChildren<QToolButton*>()) {
-            if (button->toolTip() == name) {
+            if (button->isVisible() && button->toolTip() == name) {
                 button->click();
                 return;
             }
         }
         VERIFY_NOT_REACHED();
+    };
+    auto check_profile_order = [](BrowserWindow& workspace, bool personal_is_current) {
+        QToolButton* personal = nullptr;
+        QToolButton* work = nullptr;
+        for (auto* button : workspace.findChildren<QToolButton*>()) {
+            if (!button->isVisible())
+                continue;
+            if (button->toolTip() == "personal")
+                personal = button;
+            else if (button->toolTip() == "work")
+                work = button;
+        }
+        VERIFY(personal && work);
+        VERIFY(personal->mapTo(&workspace, QPoint()).x() < work->mapTo(&workspace, QPoint()).x());
+        VERIFY(personal->isChecked() == personal_is_current);
+        VERIFY(work->isChecked() != personal_is_current);
     };
     auto sidebar_width = [](BrowserWindow& workspace) {
         auto* sidebar = workspace.findChild<QWidget*>("LadybirdVerticalTabBar");
@@ -78,6 +94,7 @@ int main(int argc, char** argv)
     };
 
     QTimer::singleShot(1500, &frame, [&] {
+        check_profile_order(work, false);
         VERIFY(sidebar_width(work) == 260);
         resize_sidebar(work, 280);
         click_profile(work, "personal");
@@ -101,15 +118,18 @@ int main(int argc, char** argv)
         VERIFY(work.tab_count() == 2);
         auto* personal_tab = personal->current_tab();
         QTimer::singleShot(1500, &frame, [&, personal, personal_tab] {
+            check_profile_order(*personal, true);
             resize_sidebar(*personal, 330);
             click_profile(*personal, "work");
             VERIFY(frame.active_workspace() == &work);
+            check_profile_order(work, false);
             VERIFY(sidebar_width(work) == 330);
             VERIFY(work.current_tab() == original_tab);
             VERIFY(work.tab_count() == 2);
             check_frame();
             click_profile(work, "personal");
             VERIFY(frame.active_workspace() == personal);
+            check_profile_order(*personal, true);
             VERIFY(sidebar_width(*personal) == 330);
             VERIFY(personal->current_tab() == personal_tab);
             check_frame();

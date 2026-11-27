@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QStringList>
+#include <QList>
+#include <QString>
 #include <QWidget>
 
 class QHBoxLayout;
@@ -18,13 +19,20 @@ public:
     void set_compact(bool);
 
 private:
+    struct ProfileEntry {
+        QString name;
+        QString identity;
+
+        bool operator==(ProfileEntry const&) const = default;
+    };
+
     void refresh();
 
     ProfileContext& m_profile;
-    QToolButton* m_current_profile { nullptr };
-    QScrollArea* m_other_profiles { nullptr };
+    QToolButton* m_compact_profile { nullptr };
+    QScrollArea* m_profiles { nullptr };
     QHBoxLayout* m_profiles_layout { nullptr };
-    QStringList m_profile_names;
+    QList<ProfileEntry> m_profile_entries;
     bool m_compact { false };
 };
 
