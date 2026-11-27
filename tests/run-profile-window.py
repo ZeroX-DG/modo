@@ -27,6 +27,7 @@ def run_case(shutdown):
             profile_config = root / "config" / "Ladybird" / "Profiles" / name
             profile_config.mkdir(parents=True)
             settings = {
+                "restorePreviousSession": True,
                 "tabs": {"verticalTabsExpandedWidth": legacy_width},
                 "appearance": {"interfaceTheme": interface_theme, "colorTheme": color_theme},
             }
