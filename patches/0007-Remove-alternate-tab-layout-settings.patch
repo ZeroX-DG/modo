@@ -1,0 +1,597 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 02:54:48 +1300
+Subject: [PATCH] Remove alternate tab layout settings
+
+---
+ Base/res/ladybird/about-pages/settings.html   |  50 --------
+ .../res/ladybird/about-pages/settings/tabs.js |  53 +-------
+ Base/res/ladybird/about-pages/welcome.html    |  31 -----
+ Base/res/ladybird/about-pages/welcome.js      |  33 +----
+ Base/res/ladybird/ladybird.css                | 121 ------------------
+ Libraries/LibWebView/Settings.cpp             |  35 +----
+ Libraries/LibWebView/Settings.h               |   2 +-
+ Libraries/LibWebView/WebUI/SettingsUI.cpp     |   4 -
+ .../test-webdriver-settings-changes.py        |   2 +
+ 9 files changed, 6 insertions(+), 325 deletions(-)
+
+diff --git a/Base/res/ladybird/about-pages/settings.html b/Base/res/ladybird/about-pages/settings.html
+index 42a70046c7c..e45b4700b33 100644
+--- a/Base/res/ladybird/about-pages/settings.html
++++ b/Base/res/ladybird/about-pages/settings.html
+@@ -92,18 +92,6 @@
+                 margin: 16px 0 16px 0;
+             }
+ 
+-            #tab-layout-group {
+-                display: flex;
+-                flex-direction: column;
+-                gap: 12px;
+-            }
+-
+-            #tab-appearance:has(#vertical-tabs-position > option[value="right"]:checked)
+-                input[value="vertical"]
+-                + .vertical-preview {
+-                flex-direction: row-reverse;
+-            }
+-
+             .inline-container > label {
+                 max-width: 60ch;
+                 margin-bottom: 0;
+@@ -1065,50 +1053,12 @@
+                                 </button>
+                             </div>
+                         </div>
+-                        <div id="tab-layout-group" class="card-group">
+-                            <span id="tab-layout-title">Layout</span>
+-                            <div class="tab-options" role="radiogroup" aria-labelledby="tab-layout-title">
+-                                <label class="tab-option choice-card">
+-                                    <input type="radio" name="tab-layout" value="horizontal" />
+-                                    <span class="tab-preview horizontal-preview" aria-hidden="true">
+-                                        <span class="preview-strip"><i class="active"></i><i></i><i></i></span>
+-                                        <span class="preview-toolbar"><i></i></span>
+-                                    </span>
+-                                    <span class="tab-option-label">Tabs on top</span>
+-                                </label>
+-                                <label class="tab-option choice-card">
+-                                    <input type="radio" name="tab-layout" value="vertical" />
+-                                    <span class="tab-preview vertical-preview" aria-hidden="true">
+-                                        <span class="preview-sidebar"><i></i><i class="active"></i><i></i></span>
+-                                        <span class="preview-main">
+-                                            <span class="preview-toolbar"><i></i></span>
+-                                        </span>
+-                                    </span>
+-                                    <span class="tab-option-label">Tabs on the side</span>
+-                                </label>
+-                                <label class="tab-option choice-card">
+-                                    <input type="radio" name="tab-layout" value="sidebar" />
+-                                    <span class="tab-preview vertical-preview" aria-hidden="true">
+-                                        <span class="preview-sidebar"><b></b><i></i><i class="active"></i><i></i></span>
+-                                        <span class="preview-main"></span>
+-                                    </span>
+-                                    <span class="tab-option-label">Everything in the sidebar</span>
+-                                </label>
+-                            </div>
+-                        </div>
+                         <div class="card-group inline-container control-row hidden">
+                             <label for="vertical-tabs-expand-on-hover">
+                                 Expand vertical tabs on hover when collapsed
+                             </label>
+                             <input id="vertical-tabs-expand-on-hover" type="checkbox" switch />
+                         </div>
+-                        <div class="card-group inline-container control-row hidden">
+-                            <label for="vertical-tabs-position">Sidebar position</label>
+-                            <select id="vertical-tabs-position">
+-                                <option value="left">Left</option>
+-                                <option value="right">Right</option>
+-                            </select>
+-                        </div>
+                         <div class="card-group inline-container control-row">
+                             <label for="always-show-scrollbars">Always show scrollbars</label>
+                             <input id="always-show-scrollbars" type="checkbox" switch />
+diff --git a/Base/res/ladybird/about-pages/settings/tabs.js b/Base/res/ladybird/about-pages/settings/tabs.js
+index a9d41841562..967d1987ee2 100644
+--- a/Base/res/ladybird/about-pages/settings/tabs.js
++++ b/Base/res/ladybird/about-pages/settings/tabs.js
+@@ -1,41 +1,9 @@
+-const tabLayoutGroup = document.querySelector("#tab-layout-group");
+-const tabLayoutInputs = tabLayoutGroup.querySelectorAll('input[name="tab-layout"]');
+ const verticalTabsExpandOnHover = document.querySelector("#vertical-tabs-expand-on-hover");
+-const verticalTabsPosition = document.querySelector("#vertical-tabs-position");
+-const showBookmarksBar = document.querySelector("#show-bookmarks-bar");
+ const discardHiddenTabsAfter = document.querySelector("#discard-hidden-tabs-after");
+ const tabProcesses = document.querySelector("#tab-processes");
+ 
+ let TAB_SETTINGS = {};
+ 
+-const loadFeatures = features => {
+-    // Without vertical tabs, there is no choice of tab layout to make.
+-    tabLayoutGroup.classList.toggle("hidden", !features?.verticalTabs);
+-    if (!features?.verticalTabs) {
+-        verticalTabsExpandOnHover.parentElement.classList.add("hidden");
+-        verticalTabsPosition.parentElement.classList.add("hidden");
+-    }
+-};
+-
+-const updateVerticalTabsDependentSettings = () => {
+-    const verticalTabsEnabled = !!TAB_SETTINGS.verticalTabsEnabled && !tabLayoutGroup.classList.contains("hidden");
+-    verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !verticalTabsEnabled);
+-    // With everything in the sidebar, the sidebar is always on the left.
+-    verticalTabsPosition.parentElement.classList.toggle(
+-        "hidden",
+-        !verticalTabsEnabled || !!TAB_SETTINGS.everythingInSidebar
+-    );
+-    showBookmarksBar.parentElement.classList.toggle(
+-        "hidden",
+-        verticalTabsEnabled && !!TAB_SETTINGS.everythingInSidebar
+-    );
+-};
+-
+-const tabLayout = () => {
+-    if (!TAB_SETTINGS.verticalTabsEnabled) return "horizontal";
+-    return TAB_SETTINGS.everythingInSidebar ? "sidebar" : "vertical";
+-};
+-
+ const loadSettings = settings => {
+     if (!Object.hasOwn(settings, "tabs")) {
+         return;
+@@ -43,10 +11,7 @@ const loadSettings = settings => {
+ 
+     TAB_SETTINGS = settings.tabs || {};
+ 
+-    const layout = tabLayout();
+-    for (const input of tabLayoutInputs) input.checked = input.value === layout;
+     verticalTabsExpandOnHover.checked = !!TAB_SETTINGS.verticalTabsExpandOnHover;
+-    verticalTabsPosition.value = TAB_SETTINGS.verticalTabsPosition || "left";
+     const discardMinutes = String(TAB_SETTINGS.discardHiddenTabsAfterMinutes ?? 120);
+     // A value set outside this page, such as in the settings file, gets an option of its own, so the menu shows it.
+     if (![...discardHiddenTabsAfter.options].some(option => option.value === discardMinutes)) {
+@@ -54,33 +19,17 @@ const loadSettings = settings => {
+     }
+     discardHiddenTabsAfter.value = discardMinutes;
+     tabProcesses.value = TAB_SETTINGS.tabProcesses || "perOrigin";
+-    updateVerticalTabsDependentSettings();
+ };
+ 
+ function saveTabSettings() {
+     ladybird.sendMessage("setTabSettings", TAB_SETTINGS);
+ }
+ 
+-for (const input of tabLayoutInputs) {
+-    input.addEventListener("change", () => {
+-        if (!input.checked) return;
+-        TAB_SETTINGS.verticalTabsEnabled = input.value !== "horizontal";
+-        TAB_SETTINGS.everythingInSidebar = input.value === "sidebar";
+-        updateVerticalTabsDependentSettings();
+-        saveTabSettings();
+-    });
+-}
+-
+ verticalTabsExpandOnHover.addEventListener("change", () => {
+     TAB_SETTINGS.verticalTabsExpandOnHover = verticalTabsExpandOnHover.checked;
+     saveTabSettings();
+ });
+ 
+-verticalTabsPosition.addEventListener("change", () => {
+-    TAB_SETTINGS.verticalTabsPosition = verticalTabsPosition.value;
+-    saveTabSettings();
+-});
+-
+ discardHiddenTabsAfter.addEventListener("change", () => {
+     TAB_SETTINGS.discardHiddenTabsAfterMinutes = Number(discardHiddenTabsAfter.value);
+     saveTabSettings();
+@@ -93,7 +42,7 @@ tabProcesses.addEventListener("change", () => {
+ 
+ document.addEventListener("WebUIMessage", event => {
+     if (event.detail.name === "loadFeatures") {
+-        loadFeatures(event.detail.data);
++        verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !event.detail.data.verticalTabs);
+     } else if (event.detail.name === "loadSettings") {
+         loadSettings(event.detail.data);
+     }
+diff --git a/Base/res/ladybird/about-pages/welcome.html b/Base/res/ladybird/about-pages/welcome.html
+index 1ab8d53a419..5abb1243f79 100644
+--- a/Base/res/ladybird/about-pages/welcome.html
++++ b/Base/res/ladybird/about-pages/welcome.html
+@@ -46,37 +46,6 @@ SPDX-License-Identifier: BSD-2-Clause
+                         />
+                     </div>
+                 </section>
+-                <section id="tab-layout-section" aria-labelledby="tab-layout-title">
+-                    <h2 id="tab-layout-title">Layout</h2>
+-                    <div class="tab-options" role="radiogroup" aria-labelledby="tab-layout-title">
+-                        <label class="tab-option choice-card">
+-                            <input type="radio" name="tab-layout" value="horizontal" checked />
+-                            <span class="tab-preview horizontal-preview" aria-hidden="true">
+-                                <span class="preview-strip"><i class="active"></i><i></i><i></i></span>
+-                                <span class="preview-toolbar"><i></i></span>
+-                            </span>
+-                            <span class="tab-option-label">Tabs on top</span>
+-                        </label>
+-                        <label class="tab-option choice-card">
+-                            <input type="radio" name="tab-layout" value="vertical" />
+-                            <span class="tab-preview vertical-preview" aria-hidden="true">
+-                                <span class="preview-sidebar"><i></i><i class="active"></i><i></i></span>
+-                                <span class="preview-main"
+-                                    ><span class="preview-toolbar"><i></i></span
+-                                ></span>
+-                            </span>
+-                            <span class="tab-option-label">Tabs on the side</span>
+-                        </label>
+-                        <label class="tab-option choice-card">
+-                            <input type="radio" name="tab-layout" value="sidebar" />
+-                            <span class="tab-preview vertical-preview" aria-hidden="true">
+-                                <span class="preview-sidebar"><b></b><i></i><i class="active"></i><i></i></span>
+-                                <span class="preview-main"></span>
+-                            </span>
+-                            <span class="tab-option-label">Everything in the sidebar</span>
+-                        </label>
+-                    </div>
+-                </section>
+                 <section aria-labelledby="color-theme-title">
+                     <h2 id="color-theme-title">Color</h2>
+                     <div id="color-theme" class="color-swatches" role="radiogroup" aria-labelledby="color-theme-title">
+diff --git a/Base/res/ladybird/about-pages/welcome.js b/Base/res/ladybird/about-pages/welcome.js
+index 3892c00f7e4..0f4f06eb34d 100644
+--- a/Base/res/ladybird/about-pages/welcome.js
++++ b/Base/res/ladybird/about-pages/welcome.js
+@@ -11,7 +11,6 @@ const searchEngines = document.querySelector("#search-engines");
+ const searchSuggestions = document.querySelector("#search-suggestions");
+ const searchSuggestionsEnabled = document.querySelector("#search-suggestions-enabled");
+ const searchSuggestionsDescription = document.querySelector("#search-suggestions-description");
+-const tabLayoutInputs = document.querySelectorAll('input[name="tab-layout"]');
+ const colorThemeInputs = document.querySelectorAll('input[name="color-theme"]');
+ const enableContentBlocking = document.querySelector("#enable-content-blocking");
+ const enableUpdateChecks = document.querySelector("#enable-update-checks");
+@@ -23,7 +22,6 @@ const saveStatus = document.querySelector("#save-status");
+ 
+ let settings;
+ let engines;
+-let features;
+ let initialized = false;
+ // Why the last attempt to make Modo the default browser failed, which is shown in place of the row's description.
+ let defaultBrowserFailure = null;
+@@ -89,16 +87,6 @@ function renderSearchEngines() {
+     }
+ }
+ 
+-function tabLayout() {
+-    if (!settings.tabs.verticalTabsEnabled) return "horizontal";
+-    return settings.tabs.everythingInSidebar ? "sidebar" : "vertical";
+-}
+-
+-function updateTabLayout() {
+-    const layout = tabLayout();
+-    for (const input of tabLayoutInputs) input.checked = input.value === layout;
+-}
+-
+ function updateColorTheme() {
+     const colorTheme = settings.appearance.colorTheme || "neutral";
+     for (const input of colorThemeInputs) input.checked = input.value === colorTheme;
+@@ -129,11 +117,9 @@ function updateUpdateChecks() {
+ }
+ 
+ function initialize() {
+-    if (initialized || !settings || !engines || !features) return;
++    if (initialized || !settings || !engines) return;
+     initialized = true;
+ 
+-    document.querySelector("#tab-layout-section").classList.toggle("hidden", !features.verticalTabs);
+-    updateTabLayout();
+     updateColorTheme();
+     updateDefaultBrowser();
+ 
+@@ -146,19 +132,6 @@ function initialize() {
+     startBrowsing.disabled = false;
+ }
+ 
+-for (const input of tabLayoutInputs) {
+-    input.addEventListener("change", () => {
+-        if (!initialized || !input.checked || !features.verticalTabs) return;
+-        // NB: Keep our copy current, as the settings update for this change can arrive after the next one is made.
+-        settings.tabs = {
+-            ...settings.tabs,
+-            verticalTabsEnabled: input.value !== "horizontal",
+-            everythingInSidebar: input.value === "sidebar",
+-        };
+-        ladybird.sendMessage("setTabSettings", settings.tabs);
+-    });
+-}
+-
+ // Picking a color recolors the window around the page at once.
+ for (const input of colorThemeInputs) {
+     input.addEventListener("change", () => {
+@@ -214,7 +187,6 @@ form.addEventListener("submit", event => {
+ });
+ 
+ document.addEventListener("WebUILoaded", () => {
+-    ladybird.sendMessage("loadFeatures");
+     ladybird.sendMessage("loadAvailableEngines");
+     ladybird.sendMessage("loadCurrentSettings");
+ });
+@@ -226,7 +198,6 @@ document.addEventListener("WebUIMessage", event => {
+         settings = { ...settings, ...data };
+ 
+         if (initialized) {
+-            if (Object.hasOwn(data, "tabs")) updateTabLayout();
+             if (Object.hasOwn(data, "appearance")) updateColorTheme();
+             if (Object.hasOwn(data, "searchEngine")) {
+                 for (const radio of searchEngines.querySelectorAll("input"))
+@@ -243,8 +214,6 @@ document.addEventListener("WebUIMessage", event => {
+         }
+     } else if (name === "loadEngines") {
+         engines = data;
+-    } else if (name === "loadFeatures") {
+-        features = data;
+     } else if (name === "defaultBrowserResult") {
+         makeDefaultBrowser.disabled = false;
+         defaultBrowserFailure = data;
+diff --git a/Base/res/ladybird/ladybird.css b/Base/res/ladybird/ladybird.css
+index a880b84dfc5..94023681451 100644
+--- a/Base/res/ladybird/ladybird.css
++++ b/Base/res/ladybird/ladybird.css
+@@ -72,11 +72,6 @@
+         --badge-text: #4d2bb0;
+         --brand: #6a39db;
+         --switch-off: #bcbcc2;
+-        --preview-tab: #ffffff;
+-        --preview-tab-inactive: #cfcfd4;
+-        --preview-tab-current: #bdbdc3;
+-        --preview-field: #e6e6e9;
+-        --preview-sidebar-field: #ffffff;
+         --choice: var(--primary);
+         --choice-fill: rgba(10, 102, 208, 0.08);
+     }
+@@ -111,11 +106,6 @@
+         --badge-text: #c9b5ff;
+         --brand: #7a4ce6;
+         --switch-off: #48484e;
+-        --preview-tab: #2e2e31;
+-        --preview-tab-inactive: #4a4a50;
+-        --preview-tab-current: #5b5b61;
+-        --preview-field: #3a3a3e;
+-        --preview-sidebar-field: #55555b;
+         --choice: #3d8bff;
+         --choice-fill: rgba(61, 139, 255, 0.16);
+     }
+@@ -437,117 +427,6 @@ input[type="checkbox"][switch]:checked::before {
+         0 0 0 3px var(--focus-ring);
+ }
+ 
+-/* The tab layout cards share the row equally, however many there are. */
+-.tab-options {
+-    display: grid;
+-    grid-auto-flow: column;
+-    grid-auto-columns: minmax(0, 1fr);
+-    gap: 8px;
+-}
+-
+-.tab-option {
+-    display: flex;
+-    flex-direction: column;
+-    gap: 8px;
+-    padding: 10px;
+-}
+-
+-.tab-option-label {
+-    padding: 0 2px;
+-}
+-
+-.tab-preview {
+-    display: flex;
+-    height: 72px;
+-    border-radius: 6px;
+-    overflow: hidden;
+-    background: var(--page);
+-    box-shadow: 0 0 0 1px var(--separator);
+-}
+-
+-.horizontal-preview {
+-    flex-direction: column;
+-}
+-
+-.preview-strip {
+-    display: flex;
+-    align-items: flex-end;
+-    gap: 4px;
+-    height: 15px;
+-    padding: 0 8px;
+-    background: var(--separator);
+-}
+-
+-.preview-strip i {
+-    width: 26px;
+-    height: 6px;
+-    margin-bottom: 2px;
+-    border-radius: 2px;
+-    background: var(--preview-tab-inactive);
+-}
+-
+-.preview-strip i.active {
+-    width: 30px;
+-    height: 10px;
+-    margin-bottom: 0;
+-    border-radius: 3px 3px 0 0;
+-    background: var(--preview-tab);
+-}
+-
+-.preview-toolbar {
+-    display: flex;
+-    align-items: center;
+-    height: 13px;
+-    padding: 0 8px;
+-    background: var(--page);
+-    border-bottom: 1px solid var(--separator);
+-}
+-
+-.preview-toolbar i {
+-    flex: 1;
+-    height: 6px;
+-    border-radius: 3px;
+-    background: var(--preview-field);
+-}
+-
+-.preview-sidebar {
+-    display: flex;
+-    flex-direction: column;
+-    gap: 4px;
+-    width: 40px;
+-    padding: 16px 6px 0;
+-    box-sizing: border-box;
+-    background: var(--separator);
+-}
+-
+-.preview-sidebar i {
+-    height: 5px;
+-    border-radius: 2px;
+-    background: var(--preview-tab-inactive);
+-}
+-
+-.preview-sidebar i.active {
+-    background: var(--preview-tab-current);
+-}
+-
+-/* With everything in the sidebar, the address field sits at the top of the sidebar, above its tabs. */
+-.preview-sidebar:has(> b) {
+-    padding-top: 6px;
+-}
+-
+-.preview-sidebar b {
+-    height: 9px;
+-    margin-bottom: 4px;
+-    border-radius: 3px;
+-    background: var(--preview-sidebar-field);
+-}
+-
+-.preview-main {
+-    flex: 1;
+-    display: flex;
+-    flex-direction: column;
+-}
+-
+ /* A color theme is chosen from a row of dots in its base colors. The chosen dot is ringed in its own color. */
+ .color-swatches {
+     display: flex;
+diff --git a/Libraries/LibWebView/Settings.cpp b/Libraries/LibWebView/Settings.cpp
+index 3bb8b6f606f..848ea3ac8a9 100644
+--- a/Libraries/LibWebView/Settings.cpp
++++ b/Libraries/LibWebView/Settings.cpp
+@@ -56,11 +56,8 @@ static constexpr auto ZOOM_PER_HOST_KEY = "zoomPerHost"sv;
+ static constexpr auto ENABLE_FORCE_DARK_KEY = "enableForceDark"sv;
+ 
+ static constexpr auto TAB_SETTINGS_KEY = "tabs"sv;
+-static constexpr auto VERTICAL_TABS_ENABLED_KEY = "verticalTabsEnabled"sv;
+ static constexpr auto VERTICAL_TABS_EXPANDED_KEY = "verticalTabsExpanded"sv;
+ static constexpr auto VERTICAL_TABS_EXPAND_ON_HOVER_KEY = "verticalTabsExpandOnHover"sv;
+-static constexpr auto VERTICAL_TABS_POSITION_KEY = "verticalTabsPosition"sv;
+-static constexpr auto EVERYTHING_IN_SIDEBAR_KEY = "everythingInSidebar"sv;
+ static constexpr auto DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY = "discardHiddenTabsAfterMinutes"sv;
+ static constexpr auto TAB_PROCESSES_KEY = "tabProcesses"sv;
+ 
+@@ -349,26 +346,6 @@ static constexpr Optional<ColorTheme> color_theme_from_string(StringView theme)
+     return {};
+ }
+ 
+-static constexpr StringView vertical_tabs_position_to_string(VerticalTabsPosition position)
+-{
+-    switch (position) {
+-    case VerticalTabsPosition::Left:
+-        return "left"sv;
+-    case VerticalTabsPosition::Right:
+-        return "right"sv;
+-    }
+-    VERIFY_NOT_REACHED();
+-}
+-
+-static constexpr Optional<VerticalTabsPosition> vertical_tabs_position_from_string(StringView position)
+-{
+-    if (position == "left"sv)
+-        return VerticalTabsPosition::Left;
+-    if (position == "right"sv)
+-        return VerticalTabsPosition::Right;
+-    return {};
+-}
+-
+ static constexpr StringView tab_processes_to_string(TabProcesses tab_processes)
+ {
+     switch (tab_processes) {
+@@ -887,11 +864,8 @@ JsonValue Settings::serialize_json() const
+     settings.set(CONTENT_SETTINGS_KEY, move(content_settings));
+ 
+     JsonObject tab_settings;
+-    tab_settings.set(VERTICAL_TABS_ENABLED_KEY, m_tab_settings.vertical_tabs_enabled);
+     tab_settings.set(VERTICAL_TABS_EXPANDED_KEY, m_tab_settings.vertical_tabs_expanded);
+     tab_settings.set(VERTICAL_TABS_EXPAND_ON_HOVER_KEY, m_tab_settings.vertical_tabs_expand_on_hover);
+-    tab_settings.set(VERTICAL_TABS_POSITION_KEY, vertical_tabs_position_to_string(m_tab_settings.vertical_tabs_position));
+-    tab_settings.set(EVERYTHING_IN_SIDEBAR_KEY, m_tab_settings.everything_in_sidebar);
+     tab_settings.set(DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY, m_tab_settings.discard_hidden_tabs_after_minutes);
+     tab_settings.set(TAB_PROCESSES_KEY, tab_processes_to_string(m_tab_settings.tab_processes));
+     settings.set(TAB_SETTINGS_KEY, move(tab_settings));
+@@ -1305,18 +1279,11 @@ TabSettings Settings::parse_tab_settings(JsonValue const& settings)
+ 
+     TabSettings tab_settings;
+ 
+-    if (auto vertical_tabs_enabled = settings.as_object().get_bool(VERTICAL_TABS_ENABLED_KEY); vertical_tabs_enabled.has_value())
+-        tab_settings.vertical_tabs_enabled = *vertical_tabs_enabled;
++    // Older profiles can contain layout choices. Modo always uses the left sidebar.
+     if (auto vertical_tabs_expanded = settings.as_object().get_bool(VERTICAL_TABS_EXPANDED_KEY); vertical_tabs_expanded.has_value())
+         tab_settings.vertical_tabs_expanded = *vertical_tabs_expanded;
+     if (auto vertical_tabs_expand_on_hover = settings.as_object().get_bool(VERTICAL_TABS_EXPAND_ON_HOVER_KEY); vertical_tabs_expand_on_hover.has_value())
+         tab_settings.vertical_tabs_expand_on_hover = *vertical_tabs_expand_on_hover;
+-    if (auto vertical_tabs_position = settings.as_object().get_string(VERTICAL_TABS_POSITION_KEY); vertical_tabs_position.has_value()) {
+-        if (auto parsed_position = vertical_tabs_position_from_string(*vertical_tabs_position); parsed_position.has_value())
+-            tab_settings.vertical_tabs_position = *parsed_position;
+-    }
+-    if (auto everything_in_sidebar = settings.as_object().get_bool(EVERYTHING_IN_SIDEBAR_KEY); everything_in_sidebar.has_value())
+-        tab_settings.everything_in_sidebar = *everything_in_sidebar;
+     if (auto minutes = settings.as_object().get_integer<u32>(DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY); minutes.has_value())
+         tab_settings.discard_hidden_tabs_after_minutes = *minutes;
+     if (auto tab_processes = settings.as_object().get_string(TAB_PROCESSES_KEY); tab_processes.has_value()) {
+diff --git a/Libraries/LibWebView/Settings.h b/Libraries/LibWebView/Settings.h
+index cac15b2d531..3100511ac30 100644
+--- a/Libraries/LibWebView/Settings.h
++++ b/Libraries/LibWebView/Settings.h
+@@ -100,7 +100,7 @@ enum class VerticalTabsPosition : u8 {
+ };
+ 
+ struct TabSettings {
+-    bool vertical_tabs_enabled { false };
++    bool vertical_tabs_enabled { true };
+     bool vertical_tabs_expanded { true };
+     bool vertical_tabs_expand_on_hover { false };
+     VerticalTabsPosition vertical_tabs_position { VerticalTabsPosition::Left };
+diff --git a/Libraries/LibWebView/WebUI/SettingsUI.cpp b/Libraries/LibWebView/WebUI/SettingsUI.cpp
+index e018850b7c1..89ca0c4555d 100644
+--- a/Libraries/LibWebView/WebUI/SettingsUI.cpp
++++ b/Libraries/LibWebView/WebUI/SettingsUI.cpp
+@@ -475,10 +475,6 @@ void SettingsUI::set_tab_settings(JsonValue const& tab_settings)
+     parsed_tab_settings.vertical_tabs_expanded = current_tab_settings.vertical_tabs_expanded;
+     parsed_tab_settings.vertical_tabs_expanded_width = current_tab_settings.vertical_tabs_expanded_width;
+ 
+-    // NB: A sidebar layout picked on the welcome page opens expanded, so the choice shows in the window at once.
+-    if (host() == "welcome"sv && parsed_tab_settings.vertical_tabs_enabled)
+-        parsed_tab_settings.vertical_tabs_expanded = true;
+-
+     settings.set_tab_settings(parsed_tab_settings);
+ }
+ 
+diff --git a/Tests/LibWebView/test-webdriver-settings-changes.py b/Tests/LibWebView/test-webdriver-settings-changes.py
+index a8bd0d04bd5..56065cacc7a 100644
+--- a/Tests/LibWebView/test-webdriver-settings-changes.py
++++ b/Tests/LibWebView/test-webdriver-settings-changes.py
+@@ -68,6 +68,7 @@ def run_test(webdriver_binary):
+                 )
+ 
+             command("url", {"url": "about:settings#advanced"})
++            assert script("return !document.querySelector('#tab-layout-group, #vertical-tabs-position');")
+             command(
+                 "execute/async",
+                 {
+@@ -164,6 +165,7 @@ def run_test(webdriver_binary):
+             assert script("return draftInput === document.getElementById(draftInput.id) && draftInput.value === '999';")
+ 
+             command("url", {"url": "about:welcome"})
++            assert script("return !document.querySelector('#tab-layout-section');")
+             command(
+                 "execute/async",
+                 {

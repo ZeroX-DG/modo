@@ -77,6 +77,7 @@ int main(int argc, char** argv)
     auto sidebar_width = [](BrowserWindow& workspace) {
         auto* sidebar = workspace.findChild<QWidget*>("LadybirdVerticalTabBar");
         VERIFY(sidebar);
+        VERIFY(sidebar->mapTo(&workspace, QPoint()).x() < workspace.width() / 2);
         return sidebar->width();
     };
     auto resize_sidebar = [&](BrowserWindow& workspace, int width) {

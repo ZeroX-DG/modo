@@ -28,7 +28,11 @@ def run_case(shutdown):
             profile_config.mkdir(parents=True)
             settings = {
                 "restorePreviousSession": True,
-                "tabs": {"verticalTabsExpandedWidth": legacy_width},
+                "tabs": {
+                    "verticalTabsEnabled": False,
+                    "verticalTabsPosition": "right",
+                    "verticalTabsExpandedWidth": legacy_width,
+                },
                 "appearance": {"interfaceTheme": interface_theme, "colorTheme": color_theme},
             }
             (profile_config / "Settings.json").write_text(json.dumps(settings))
