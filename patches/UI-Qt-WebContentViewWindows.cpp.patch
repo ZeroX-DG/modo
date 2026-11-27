@@ -1,8 +1,8 @@
 diff --git a/ladybird/UI/Qt/WebContentViewWindows.cpp b/ladybird/UI/Qt/WebContentViewWindows.cpp
-index f090556d329..c3a79b4af47 100644
+index 619c7b9a1d3..02fbd6a0693 100644
 --- a/ladybird/UI/Qt/WebContentViewWindows.cpp
 +++ b/ladybird/UI/Qt/WebContentViewWindows.cpp
-@@ -118,7 +118,7 @@ void WebContentView::render(QRhiCommandBuffer* command_buffer)
+@@ -174,7 +174,7 @@ void WebContentView::render(QRhiCommandBuffer* command_buffer)
      if (auto const* d3d_handle = paintable->shared_image_buffer->windows_d3d_handle()) {
          auto* imported_texture = imported_d3d_texture_for(*paintable->shared_image_buffer, *d3d_handle);
          if (!imported_texture) {

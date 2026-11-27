@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/Bookmarks.cpp b/ladybird/UI/Qt/Bookmarks.cpp
-index 1aca44b644d..aac3361c773 100644
+index 2be647beb9e..f439462fa78 100644
 --- a/ladybird/UI/Qt/Bookmarks.cpp
 +++ b/ladybird/UI/Qt/Bookmarks.cpp
 @@ -20,23 +20,24 @@
@@ -32,7 +32,7 @@ index 1aca44b644d..aac3361c773 100644
  }
  
  Bookmarks::~Bookmarks() = default;
-@@ -59,15 +60,15 @@ void Bookmarks::appearance_changed()
+@@ -64,15 +65,15 @@ void Bookmarks::tab_settings_changed()
  void Bookmarks::create_menus()
  {
      m_menu = Menu::create("Bookmarks"sv);
@@ -53,7 +53,7 @@ index 1aca44b644d..aac3361c773 100644
          });
          m_show_bookmarks_bar_menu->add_action(action);
          return action;
-@@ -82,8 +83,8 @@ void Bookmarks::create_menus()
+@@ -87,8 +88,8 @@ void Bookmarks::create_menus()
      m_menu->add_submenu(*m_show_bookmarks_bar_menu);
      m_menu->add_separator();
  
@@ -64,7 +64,7 @@ index 1aca44b644d..aac3361c773 100644
      });
      m_menu->add_action(*m_toggle_bookmark_action);
      update_toggle_bookmark_action();
-@@ -94,7 +95,7 @@ void Bookmarks::create_menus()
+@@ -99,7 +100,7 @@ void Bookmarks::create_menus()
              return;
  
          auto default_title = MUST(UnixDateTime::now().to_string("Saved Tabs %Y-%m-%d"sv));
@@ -73,7 +73,7 @@ index 1aca44b644d..aac3361c773 100644
              auto& folder = result.data.get<BookmarkItem::Folder>();
              auto folder_id = m_store.add_folder(move(folder.title), result.target_folder_id);
  
-@@ -104,7 +105,7 @@ void Bookmarks::create_menus()
+@@ -109,7 +110,7 @@ void Bookmarks::create_menus()
      }));
  
      m_toggle_bookmark_bar_action = Action::create("Show Bookmarks Bar"sv, ActionID::ToggleBookmarksBar, [this] {
@@ -82,7 +82,7 @@ index 1aca44b644d..aac3361c773 100644
              m_show_bookmarks_bar_never_action->activate();
          else
              m_show_bookmarks_bar_always_action->activate();
-@@ -121,7 +122,7 @@ void Bookmarks::create_context_menus()
+@@ -126,7 +127,7 @@ void Bookmarks::create_context_menus()
          if (!m_context_menu_item.has_value())
              return;
  
@@ -91,7 +91,7 @@ index 1aca44b644d..aac3361c773 100644
              auto& bookmark = result.data.get<BookmarkItem::Bookmark>();
              m_store.add_bookmark(move(bookmark.url), move(bookmark.title), move(bookmark.favicon_hash), result.target_folder_id);
          });
-@@ -130,7 +131,7 @@ void Bookmarks::create_context_menus()
+@@ -135,7 +136,7 @@ void Bookmarks::create_context_menus()
          if (!m_context_menu_item.has_value())
              return;
  
@@ -100,7 +100,7 @@ index 1aca44b644d..aac3361c773 100644
              auto& folder = result.data.get<BookmarkItem::Folder>();
              m_store.add_folder(move(folder.title), result.target_folder_id);
          });
-@@ -165,7 +166,7 @@ void Bookmarks::create_context_menus()
+@@ -170,7 +171,7 @@ void Bookmarks::create_context_menus()
          if (!current_bookmark.has_value() || !current_bookmark->is_bookmark())
              return;
  
@@ -109,7 +109,7 @@ index 1aca44b644d..aac3361c773 100644
              auto& bookmark = result.data.get<BookmarkItem::Bookmark>();
              m_store.edit_bookmark(item.id, move(bookmark.url), move(bookmark.title));
              if (item.parent_folder_id != result.target_folder_id)
-@@ -205,7 +206,7 @@ void Bookmarks::create_context_menus()
+@@ -210,7 +211,7 @@ void Bookmarks::create_context_menus()
          if (!current_folder.has_value() || !current_folder->is_folder())
              return;
  
@@ -118,10 +118,14 @@ index 1aca44b644d..aac3361c773 100644
              auto& folder = result.data.get<BookmarkItem::Folder>();
              m_store.edit_folder(item.id, move(folder.title));
              if (item.parent_folder_id != result.target_folder_id)
-@@ -288,11 +289,11 @@ void Bookmarks::create_menu_items(Optional<MenuData> data)
+@@ -299,14 +300,14 @@ void Bookmarks::create_menu_items(Optional<MenuData> data)
  
  void Bookmarks::update_show_bookmarks_bar_actions()
  {
+-    auto const& tab_settings = Application::settings().tab_settings();
++    auto const& tab_settings = m_profile.settings().tab_settings();
+     m_show_bookmarks_bar_menu->set_visible(!tab_settings.vertical_tabs_enabled || !tab_settings.everything_in_sidebar);
+ 
 -    auto show_always = Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::Always;
 +    auto show_always = m_profile.settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::Always;
      m_show_bookmarks_bar_always_action->set_shortcut_hint(show_always ? OptionalNone {} : Optional<ActionID> { ActionID::ToggleBookmarksBar });
@@ -132,7 +136,7 @@ index 1aca44b644d..aac3361c773 100644
      case WebView::ShowBookmarksBar::Always:
          m_show_bookmarks_bar_always_action->set_checked(true);
          break;
-@@ -307,7 +308,7 @@ void Bookmarks::update_show_bookmarks_bar_actions()
+@@ -321,7 +322,7 @@ void Bookmarks::update_show_bookmarks_bar_actions()
  
  void Bookmarks::update_toggle_bookmark_action()
  {
@@ -141,7 +145,7 @@ index 1aca44b644d..aac3361c773 100644
      auto is_bookmarked = tab && m_store.is_bookmarked(tab->view().url());
  
      m_toggle_bookmark_action->set_text(is_bookmarked ? "Remove Bookmark"sv : "Add Bookmark"sv);
-@@ -317,7 +318,7 @@ void Bookmarks::update_toggle_bookmark_action()
+@@ -331,7 +332,7 @@ void Bookmarks::update_toggle_bookmark_action()
  void Bookmarks::set_context_menu_item(Optional<String> item_id, Optional<String> target_folder_id, Optional<String> parent_folder_id)
  {
      // NB: A private window does not offer to leave for a normal one.
@@ -150,7 +154,7 @@ index 1aca44b644d..aac3361c773 100644
      m_open_in_new_window_action->set_visible(!tab || tab->view().is_private() == WebView::IsPrivate::No);
  
      if (!item_id.has_value() && !target_folder_id.has_value()) {
-@@ -333,7 +334,7 @@ void Bookmarks::set_context_menu_item(Optional<String> item_id, Optional<String>
+@@ -347,7 +348,7 @@ void Bookmarks::set_context_menu_item(Optional<String> item_id, Optional<String>
  
  void Bookmarks::open_url(URL::URL const& url) const
  {
@@ -159,7 +163,7 @@ index 1aca44b644d..aac3361c773 100644
          tab->view().load_from_user_input(url);
      else
          open_url_in_new_tab(url, Web::HTML::ActivateTab::Yes);
-@@ -341,10 +342,10 @@ void Bookmarks::open_url(URL::URL const& url) const
+@@ -355,10 +356,10 @@ void Bookmarks::open_url(URL::URL const& url) const
  
  void Bookmarks::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab) const
  {
@@ -172,7 +176,7 @@ index 1aca44b644d..aac3361c773 100644
  }
  
  void Bookmarks::open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab activate_tab)
-@@ -359,10 +360,10 @@ void Bookmarks::open_url_in_new_window(String const& bookmark_id, WebView::IsPri
+@@ -373,10 +374,10 @@ void Bookmarks::open_url_in_new_window(String const& bookmark_id, WebView::IsPri
      if (!bookmark.has_value() || !bookmark->is_bookmark())
          return;
  
@@ -184,8 +188,8 @@ index 1aca44b644d..aac3361c773 100644
 +        Application::the().open_url_in_new_window(m_profile, bookmark->bookmark().url, is_private);
  }
  
- static void collect_bookmark_urls(BookmarkItem::Folder const& folder, Vector<URL::URL>& urls)
-@@ -389,7 +390,7 @@ void Bookmarks::open_folder_in_new_tabs(String const& folder_id) const
+ void Bookmarks::open_folder_in_new_tabs(String const& folder_id) const
+@@ -397,7 +398,7 @@ void Bookmarks::open_folder_in_new_tabs(String const& folder_id) const
  
      // NB: URLs that another application handles go through the view, which knows how to ask about that.
      Vector<URL::URL> internal_urls;
@@ -194,7 +198,7 @@ index 1aca44b644d..aac3361c773 100644
      for (auto const& url : urls) {
          if (tab && !WebView::is_url_handled_internally(url))
              tab->view().open_url_in_new_tab(url, Web::HTML::ActivateTab::No);
-@@ -397,7 +398,7 @@ void Bookmarks::open_folder_in_new_tabs(String const& folder_id) const
+@@ -405,7 +406,7 @@ void Bookmarks::open_folder_in_new_tabs(String const& folder_id) const
              internal_urls.append(url);
      }
  

@@ -1,72 +1,37 @@
 diff --git a/ladybird/Meta/ladybird.py b/ladybird/Meta/ladybird.py
-index d121adf9116..1fcbbef9601 100755
+index ade39938db2..ba83000fe5f 100755
 --- a/ladybird/Meta/ladybird.py
 +++ b/ladybird/Meta/ladybird.py
-@@ -162,10 +162,10 @@ def main():
-         sys.exit(1)
+@@ -477,9 +477,9 @@ HELPER_EXECUTABLE_NAMES = {
  
-     if "target" in args:
--        if platform.host_system != HostSystem.Windows and args.target == "ladybird":
--            args.target = "Ladybird"
-+        if args.target == "Ladybird":
-+            args.target = "ladybird"
-         if not args.target and args.command not in ("build", "rebuild"):
--            args.target = "ladybird" if platform.host_system == HostSystem.Windows else "Ladybird"
-+            args.target = "ladybird"
  
-     if args.command == "build":
-         build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
-@@ -461,14 +461,16 @@ def run_main(host_system: HostSystem, build_dir: Path, target: str, args: list[s
- 
-     if host_system == HostSystem.macOS and target in (
-         "ImageDecoder",
--        "Ladybird",
-+        "ladybird",
-         "RequestServer",
-         "WebContent",
-         "WebDriver",
-     ):
--        run_args.append(str(build_dir.joinpath("bin", "Ladybird.app", "Contents", "MacOS", target)))
-+        executable = "Modo" if target == "ladybird" else target
-+        run_args.append(str(build_dir.joinpath("bin", "Modo.app", "Contents", "MacOS", executable)))
-     else:
--        run_args.append(str(build_dir.joinpath("bin", target)))
-+        executable = "Modo" if target == "ladybird" else target
-+        run_args.append(str(build_dir.joinpath("bin", executable)))
- 
-     run_args.extend(args)
- 
-@@ -489,12 +491,14 @@ def debug_main(host_system: HostSystem, build_dir: Path, target: str, debugger:
-     for cmd in debugger_commands:
+ def executable_path(host_system: HostSystem, build_dir: Path, target: str) -> Path:
+-    name = HELPER_EXECUTABLE_NAMES.get(target, target)
++    name = HELPER_EXECUTABLE_NAMES.get(target, "Modo" if target == "ladybird" else target)
+     if host_system == HostSystem.macOS and (target == "ladybird" or target in HELPER_EXECUTABLE_NAMES):
+-        return build_dir.joinpath("bin", "Ladybird.app", "Contents", "MacOS", name)
++        return build_dir.joinpath("bin", "Modo.app", "Contents", "MacOS", name)
+     # Elsewhere, the helpers are built into libexec, except on Windows, where everything is next to the browser.
+     if host_system != HostSystem.Windows and target in HELPER_EXECUTABLE_NAMES and target != "WebDriver":
+         return build_dir.joinpath("libexec", name)
+@@ -509,9 +509,9 @@ def debug_main(host_system: HostSystem, build_dir: Path, target: str, debugger:
          gdb_args.extend(["-ex" if debugger == "gdb" else "-o", cmd])
  
--    if target == "Ladybird" and host_system == HostSystem.macOS:
+     if target == "ladybird" and host_system == HostSystem.macOS:
 -        gdb_args.append(str(build_dir.joinpath("bin", "Ladybird.app")))
-+    if target == "ladybird" and host_system == HostSystem.macOS:
 +        gdb_args.append(str(build_dir.joinpath("bin", "Modo.app")))
      elif host_system == HostSystem.Windows:
--        gdb_args.append(str(build_dir.joinpath("bin", target + ".exe")))
-+        executable = "Modo" if target == "ladybird" else target
-+        gdb_args.append(str(build_dir.joinpath("bin", executable + ".exe")))
+-        gdb_args.append(str(build_dir.joinpath("bin", HELPER_EXECUTABLE_NAMES.get(target, target) + ".exe")))
++        gdb_args.append(str(build_dir.joinpath("bin", HELPER_EXECUTABLE_NAMES.get(target, "Modo" if target == "ladybird" else target) + ".exe")))
      else:
--        gdb_args.append(str(build_dir.joinpath("bin", target)))
-+        executable = "Modo" if target == "ladybird" else target
-+        gdb_args.append(str(build_dir.joinpath("bin", executable)))
+         gdb_args.append(str(executable_path(host_system, build_dir, target)))
  
-     run_command(gdb_args, exit_on_failure=True)
- 
-@@ -506,10 +510,11 @@ def profile_main(host_system: HostSystem, build_dir: Path, target: str, args: li
- 
+@@ -526,7 +526,7 @@ def profile_main(host_system: HostSystem, build_dir: Path, target: str, args: li
      valgrind_args = ["valgrind", "--tool=callgrind", "--instr-atstart=yes"]
  
--    if target == "Ladybird" and host_system == HostSystem.macOS:
+     if target == "ladybird" and host_system == HostSystem.macOS:
 -        valgrind_args.append(str(build_dir.joinpath("bin", "Ladybird.app")))
-+    if target == "ladybird" and host_system == HostSystem.macOS:
 +        valgrind_args.append(str(build_dir.joinpath("bin", "Modo.app")))
      else:
--        valgrind_args.append(str(build_dir.joinpath("bin", target)))
-+        executable = "Modo" if target == "ladybird" else target
-+        valgrind_args.append(str(build_dir.joinpath("bin", executable)))
- 
-     valgrind_args.extend(args)
+         valgrind_args.append(str(executable_path(host_system, build_dir, target)))
  

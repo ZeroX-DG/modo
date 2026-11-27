@@ -1,13 +1,13 @@
 diff --git a/ladybird/Libraries/LibWebView/BrowserProcess.h b/ladybird/Libraries/LibWebView/BrowserProcess.h
-index c182a7cae95..f648a334133 100644
+index b52a09f39ef..0b1e97db48f 100644
 --- a/ladybird/Libraries/LibWebView/BrowserProcess.h
 +++ b/ladybird/Libraries/LibWebView/BrowserProcess.h
-@@ -55,7 +55,7 @@ public:
-     BrowserProcess() = default;
-     ~BrowserProcess();
- 
--    ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity);
-+    ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity, bool forward_to_existing = true);
+@@ -72,7 +72,7 @@ public:
+     //     is gone cannot be seen or closed by the user, so a later launch ends it without asking if it is unresponsive.
+     //     An unresponsive browser that started before replace_browser_from_before is ended as well. That is the time
+     //     at which the user was asked about a browser, so one that started after it is not the one they agreed to end.
+-    ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before);
++    ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before, bool forward_to_existing = true);
  
      Function<void(Vector<URL::URL> const&)> on_new_tab;
      Function<void(Vector<URL::URL> const&)> on_new_window;

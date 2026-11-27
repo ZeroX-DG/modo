@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/HubConnection.h b/ladybird/UI/Qt/HubConnection.h
-index 4f621e4e7e7..fc7a35ee45f 100644
+index 079ceffc81a..48fb671087d 100644
 --- a/ladybird/UI/Qt/HubConnection.h
 +++ b/ladybird/UI/Qt/HubConnection.h
 @@ -16,6 +16,8 @@
@@ -21,7 +21,7 @@ index 4f621e4e7e7..fc7a35ee45f 100644
  
      // The Hub has answered initialize(), so from now on the UI cannot go on without it.
      void did_initialize();
-@@ -51,7 +56,9 @@ private:
+@@ -54,7 +59,9 @@ private:
      Core::GeolocationProvider* ensure_geolocation_provider();
  
      bool m_did_initialize { false };
@@ -29,5 +29,5 @@ index 4f621e4e7e7..fc7a35ee45f 100644
      u64 m_next_request_id { 1 };
 +    u64 m_next_prepared_close_id { 1 };
      HashMap<u64, Function<void(RequestResponse)>> m_requests;
+     HashMap<u64, Function<void(ByteString)>> m_platform_features_description_requests;
      OwnPtr<Core::GeolocationProvider> m_geolocation_provider;
-     HashMap<u64, Core::GeolocationProvider::RequestId> m_geolocation_requests;

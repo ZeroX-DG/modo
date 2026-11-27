@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/RemoteView.cpp b/ladybird/UI/Qt/RemoteView.cpp
-index f5e1adac60f..1c0f13925b0 100644
+index ca346e15e6c..ad0eda17c33 100644
 --- a/ladybird/UI/Qt/RemoteView.cpp
 +++ b/ladybird/UI/Qt/RemoteView.cpp
 @@ -28,10 +28,11 @@
@@ -58,7 +58,7 @@ index f5e1adac60f..1c0f13925b0 100644
          hub->async_destroy_view(m_view_id);
  
      // NB: The Hub answers nothing for a view that is gone, so whoever still waits on this one is answered here, once
-@@ -115,22 +117,22 @@ RemoteView::~RemoteView()
+@@ -115,52 +117,52 @@ RemoteView::~RemoteView()
  
  void RemoteView::update_bookmark_action()
  {
@@ -84,17 +84,53 @@ index f5e1adac60f..1c0f13925b0 100644
 +    hub().async_view_set_viewport(view_id(), size, device_pixel_ratio);
  }
  
+ void RemoteView::set_compositor_layer_hidden(u64 layer_id, bool hidden)
+ {
+-    HubConnection::the().async_view_set_compositor_layer_hidden(view_id(), layer_id, hidden);
++    hub().async_view_set_compositor_layer_hidden(view_id(), layer_id, hidden);
+ }
+ 
+ void RemoteView::set_selected_compositor_layers(Vector<u64> layer_ids)
+ {
+-    HubConnection::the().async_view_set_selected_compositor_layers(view_id(), move(layer_ids));
++    hub().async_view_set_selected_compositor_layers(view_id(), move(layer_ids));
+ }
+ 
+ void RemoteView::set_hovered_compositor_layer(Optional<u64> layer_id)
+ {
+-    HubConnection::the().async_view_set_hovered_compositor_layer(view_id(), layer_id);
++    hub().async_view_set_hovered_compositor_layer(view_id(), layer_id);
+ }
+ 
+ void RemoteView::show_only_compositor_layers(Vector<u64> layer_ids)
+ {
+-    HubConnection::the().async_view_show_only_compositor_layers(view_id(), move(layer_ids));
++    hub().async_view_show_only_compositor_layers(view_id(), move(layer_ids));
+ }
+ 
+ void RemoteView::show_all_compositor_layers()
+ {
+-    HubConnection::the().async_view_show_all_compositor_layers(view_id());
++    hub().async_view_show_all_compositor_layers(view_id());
+ }
+ 
+ void RemoteView::reset_compositor_layer_raster_counts()
+ {
+-    HubConnection::the().async_view_reset_compositor_layer_raster_counts(view_id());
++    hub().async_view_reset_compositor_layer_raster_counts(view_id());
+ }
+ 
  u64 RemoteView::add_navigation_listener(NavigationListener listener)
-@@ -191,7 +193,7 @@ void RemoteView::take_frame_snapshot(Optional<Gfx::IntSize> maximum_size, Functi
+@@ -228,7 +230,7 @@ void RemoteView::take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap
  {
      auto request_id = m_next_request_id++;
      m_pending_frame_snapshots.set(request_id, move(callback));
--    HubConnection::the().async_view_take_frame_snapshot(view_id(), request_id, maximum_size);
-+    hub().async_view_take_frame_snapshot(view_id(), request_id, maximum_size);
+-    HubConnection::the().async_view_take_frame_snapshot(view_id(), request_id);
++    hub().async_view_take_frame_snapshot(view_id(), request_id);
  }
  
  void RemoteView::did_take_frame_snapshot(u64 request_id, Optional<Gfx::ShareableBitmap> snapshot)
-@@ -200,10 +202,9 @@ void RemoteView::did_take_frame_snapshot(u64 request_id, Optional<Gfx::Shareable
+@@ -237,10 +239,9 @@ void RemoteView::did_take_frame_snapshot(u64 request_id, Optional<Gfx::Shareable
          (*callback)(move(snapshot));
  }
  
@@ -107,7 +143,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  void RemoteView::enqueue_input_event(Web::InputEvent event)
-@@ -212,20 +213,20 @@ void RemoteView::enqueue_input_event(Web::InputEvent event)
+@@ -249,20 +250,20 @@ void RemoteView::enqueue_input_event(Web::InputEvent event)
      event.visit(
          [&](Web::KeyEvent& event) {
              m_input_in_hub.set(input_id, move(event.browser_data));
@@ -132,7 +168,7 @@ index f5e1adac60f..1c0f13925b0 100644
          });
  }
  
-@@ -261,7 +262,7 @@ NonnullRefPtr<Core::Promise<ByteString>> RemoteView::selected_text()
+@@ -298,7 +299,7 @@ NonnullRefPtr<Core::Promise<ByteString>> RemoteView::selected_text()
      auto promise = Core::Promise<ByteString>::construct();
      auto request_id = m_next_request_id++;
      m_pending_selected_text.set(request_id, promise);
@@ -141,7 +177,7 @@ index f5e1adac60f..1c0f13925b0 100644
      return promise;
  }
  
-@@ -280,7 +281,7 @@ void RemoteView::request_close_preflight(Function<void(bool)> on_complete)
+@@ -317,7 +318,7 @@ void RemoteView::request_close_preflight(Function<void(bool)> on_complete)
  {
      auto request_id = m_next_request_id++;
      m_pending_close_preflights.set(request_id, move(on_complete));
@@ -150,7 +186,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  void RemoteView::did_finish_close_preflight(u64 request_id, bool may_close)
-@@ -294,7 +295,7 @@ NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps()
+@@ -331,7 +332,7 @@ NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps()
      auto promise = Core::Promise<String>::construct();
      auto request_id = m_next_request_id++;
      m_pending_page_dumps.set(request_id, promise);
@@ -159,7 +195,7 @@ index f5e1adac60f..1c0f13925b0 100644
      return promise;
  }
  
-@@ -309,63 +310,61 @@ void RemoteView::did_get_page_dumps(u64 request_id, Optional<String> dumps)
+@@ -346,75 +347,73 @@ void RemoteView::did_get_page_dumps(u64 request_id, Optional<String> dumps)
          (*promise)->reject(Error::from_errno(ECANCELED));
  }
  
@@ -237,7 +273,21 @@ index f5e1adac60f..1c0f13925b0 100644
          return Error::from_string_literal("Unable to restore the session history");
      return {};
  }
-@@ -411,15 +410,14 @@ ErrorOr<void> RemoteView::restore_session_history_from_snapshot(WebView::Session
+ 
+ Optional<u64> RemoteView::keep_state_for_discarding()
+ {
+-    return HubConnection::the().view_keep_state_for_discarding(view_id());
++    return hub().view_keep_state_for_discarding(view_id());
+ }
+ 
+ void RemoteView::restore_state_of_discarded_tab(u64 discarded_tab_state_id)
+ {
+-    HubConnection::the().async_view_restore_state_of_discarded_tab(view_id(), discarded_tab_state_id);
++    hub().async_view_restore_state_of_discarded_tab(view_id(), discarded_tab_state_id);
+ }
+ #else
+ Optional<i32> RemoteView::history_step_at_delta(int delta) const
+@@ -470,15 +469,14 @@ void RemoteView::restore_state_of_discarded_tab(u64 discarded_tab_state_id)
  }
  #endif
  
@@ -257,7 +307,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  void RemoteView::did_change_session_history(WebView::SessionHistorySnapshot history, URL::URL url)
-@@ -427,14 +425,14 @@ void RemoteView::did_change_session_history(WebView::SessionHistorySnapshot hist
+@@ -486,14 +484,14 @@ void RemoteView::did_change_session_history(WebView::SessionHistorySnapshot hist
      // NB: A report the Hub sent before we stopped asking for them may still arrive.
      if (!m_session_tab_id.has_value())
          return;
@@ -274,7 +324,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  Vector<RemoteView::SessionHistoryTraversalMenuItem> RemoteView::session_history_traversal_menu_items(int direction) const
-@@ -443,7 +441,7 @@ Vector<RemoteView::SessionHistoryTraversalMenuItem> RemoteView::session_history_
+@@ -502,7 +500,7 @@ Vector<RemoteView::SessionHistoryTraversalMenuItem> RemoteView::session_history_
      for (auto& item : session_history_traversal_items(direction)) {
          Optional<WebView::HistoryEntry> history_entry;
          if (is_private() == WebView::IsPrivate::No)
@@ -283,7 +333,7 @@ index f5e1adac60f..1c0f13925b0 100644
          auto url = item.url.serialize();
          auto title = history_entry.has_value() && history_entry->title.has_value() && !history_entry->title->is_empty()
              ? move(*history_entry->title)
-@@ -465,30 +463,30 @@ void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon)
+@@ -524,30 +522,30 @@ void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon)
          return;
  
      if (auto favicon_png = Gfx::PNGWriter::encode(*favicon); !favicon_png.is_error())
@@ -320,7 +370,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  // The browser's own strings are English, so languages are named in English.
-@@ -508,7 +506,7 @@ void RemoteView::create_translation_actions()
+@@ -567,7 +565,7 @@ void RemoteView::create_translation_actions()
      for (size_t index = 0; index < WebView::PageTranslation::MAXIMUM_OFFERED_LANGUAGES; ++index) {
          auto translate_to_action = Action::create_checkable("Translate"sv, ActionID::TranslateTo, [this, index] {
              if (index < m_state.translation_targets.size() && !m_state.translation_targets[index].needs_download)
@@ -329,7 +379,7 @@ index f5e1adac60f..1c0f13925b0 100644
              // NB: The check mark shows the language the page is in, which activating an action doesn't change by itself.
              update_view_actions();
          });
-@@ -518,28 +516,28 @@ void RemoteView::create_translation_actions()
+@@ -577,28 +575,28 @@ void RemoteView::create_translation_actions()
  
          auto download_languages_action = Action::create("Download"sv, ActionID::DownloadTranslationLanguages, [this, index] {
              if (index < m_state.translation_targets.size())
@@ -363,7 +413,7 @@ index f5e1adac60f..1c0f13925b0 100644
      }));
  }
  
-@@ -656,7 +654,7 @@ void RemoteView::load_from_user_input(URL::URL const& url)
+@@ -715,7 +713,7 @@ void RemoteView::load_from_user_input(URL::URL const& url)
  
  void RemoteView::load_from_user_input(StringView input)
  {
@@ -372,7 +422,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  void RemoteView::load_from_user_input(StringView input, Optional<URL::URL> fallback_url)
-@@ -682,8 +680,8 @@ void RemoteView::load_from_user_input(StringView input, Optional<URL::URL> fallb
+@@ -741,8 +739,8 @@ void RemoteView::load_from_user_input(StringView input, Optional<URL::URL> fallb
          return;
      }
  
@@ -383,7 +433,7 @@ index f5e1adac60f..1c0f13925b0 100644
          if (!view)
              return;
          if (fallback_url.has_value())
-@@ -699,7 +697,7 @@ void RemoteView::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab
+@@ -758,7 +756,7 @@ void RemoteView::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab
          open_external_url_from_user_input(url);
          return;
      }
@@ -392,7 +442,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  void RemoteView::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate is_private)
-@@ -708,7 +706,7 @@ void RemoteView::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate
+@@ -767,7 +765,7 @@ void RemoteView::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate
          open_external_url_from_user_input(url);
          return;
      }
@@ -401,7 +451,7 @@ index f5e1adac60f..1c0f13925b0 100644
  }
  
  void RemoteView::load_navigation_error_page(StringView input)
-@@ -737,8 +735,8 @@ void RemoteView::open_next_external_url()
+@@ -796,8 +794,8 @@ void RemoteView::open_next_external_url()
  
          m_external_url_pending = true;
          auto url = request.url;
@@ -412,7 +462,7 @@ index f5e1adac60f..1c0f13925b0 100644
                  view->open_external_url_with_handler(move(request), move(handler));
          });
      }
-@@ -746,9 +744,9 @@ void RemoteView::open_next_external_url()
+@@ -805,9 +803,9 @@ void RemoteView::open_next_external_url()
  
  void RemoteView::open_external_url_with_handler(PendingExternalURL request, RefPtr<WebView::ExternalURLHandler> handler)
  {
@@ -425,7 +475,7 @@ index f5e1adac60f..1c0f13925b0 100644
                  Application::the().display_error_dialog("Unable to open external URL"sv);
          });
      };
-@@ -774,10 +772,10 @@ void RemoteView::open_external_url_with_handler(PendingExternalURL request, RefP
+@@ -833,10 +831,10 @@ void RemoteView::open_external_url_with_handler(PendingExternalURL request, RefP
          return;
      }
  
@@ -438,7 +488,7 @@ index f5e1adac60f..1c0f13925b0 100644
              view->finish_external_url();
      });
  }
-@@ -788,8 +786,8 @@ void RemoteView::finish_external_url()
+@@ -847,8 +845,8 @@ void RemoteView::finish_external_url()
      m_external_url_pending = false;
      if (m_pending_external_urls.is_empty())
          return;

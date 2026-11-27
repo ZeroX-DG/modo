@@ -1,0 +1,53 @@
+diff --git a/ladybird/UI/cmake/InstallRules.cmake b/ladybird/UI/cmake/InstallRules.cmake
+index b20e9f26925..55d96c23f9c 100644
+--- a/ladybird/UI/cmake/InstallRules.cmake
++++ b/ladybird/UI/cmake/InstallRules.cmake
+@@ -5,7 +5,7 @@ include(GNUInstallDirs)
+ set(package Ladybird)
+ 
+ if (APPLE)
+-    set(ladybird_executable_install_dir bundle/Ladybird.app/Contents/MacOS)
++    set(ladybird_executable_install_dir bundle/Modo.app/Contents/MacOS)
+     set(ladybird_helper_install_dir ${ladybird_executable_install_dir})
+ else()
+     set(ladybird_executable_install_dir ${CMAKE_INSTALL_BINDIR})
+@@ -70,7 +70,7 @@ list(REMOVE_ITEM all_required_lagom_libraries ladybird)
+ if (APPLE)
+     # The build puts the application bundle together around the executables, and the install does the same with the
+     # parts of it that the build made.
+-    set(bundle_contents_dir bundle/Ladybird.app/Contents)
++    set(bundle_contents_dir bundle/Modo.app/Contents)
+     install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Info.plist" DESTINATION ${bundle_contents_dir} COMPONENT ladybird_Runtime)
+     install(FILES "${LADYBIRD_BUNDLE_DIR}/Contents/Resources/app_icon.icns" DESTINATION ${bundle_contents_dir}/Resources
+         COMPONENT ladybird_Runtime)
+@@ -87,7 +87,7 @@ if (APPLE)
+     # Copy the shared libraries from lib/ to Ladybird.app/Contents/lib. Static libraries are linked into the executables,
+     # so nothing loads them from the bundle.
+     install(CODE "
+-    set(contents_dir \$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bundle/Ladybird.app/Contents)
++    set(contents_dir \$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bundle/Modo.app/Contents)
+     set(lib_dir \$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR})
+     if (IS_ABSOLUTE ${CMAKE_INSTALL_LIBDIR})
+       set(lib_dir \$ENV{DESTDIR}${CMAKE_INSTALL_LIBDIR})
+@@ -122,9 +122,9 @@ if (vcpkg_runtime_dependencies)
+     set(vcpkg_library_install_dir ${CMAKE_INSTALL_LIBDIR})
+     set(qt_plugins "")
+     if (APPLE)
+-        set(vcpkg_library_install_dir bundle/Ladybird.app/Contents/lib)
+-        set(qt_plugins_dir bundle/Ladybird.app/Contents/PlugIns)
+-        set(qt_conf_dir bundle/Ladybird.app/Contents/Resources)
++        set(vcpkg_library_install_dir bundle/Modo.app/Contents/lib)
++        set(qt_plugins_dir bundle/Modo.app/Contents/PlugIns)
++        set(qt_conf_dir bundle/Modo.app/Contents/Resources)
+         set(qt_conf_plugins PlugIns)
+ 
+         get_target_property(qt_core_type Qt6::Core TYPE)
+@@ -360,7 +360,7 @@ endif()
+ # and the debug symbols to the rest of the system.
+ if (LINUX)
+     set(system_integration_dir "${CMAKE_CURRENT_BINARY_DIR}/system_integration")
+-    set(packaged_ladybird "${LADYBIRD_PACKAGE_INSTALL_PREFIX}/bin/ladybird")
++    set(packaged_ladybird "${LADYBIRD_PACKAGE_INSTALL_PREFIX}/bin/Modo")
+     foreach (file IN ITEMS org.ladybird.Ladybird.desktop org.ladybird.Ladybird.service)
+         file(READ "${FREEDESKTOP_RESOURCE_DIR}/${file}" contents)
+         string(REGEX REPLACE "Exec=ladybird( |\n|$)" "Exec=${packaged_ladybird}\\1" contents "${contents}")

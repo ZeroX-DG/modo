@@ -3,6 +3,7 @@
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/OwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/kmalloc.h>
 #include <LibWebView/BrowsingSession.h>
@@ -40,6 +41,7 @@ public:
     HubConnection* hub_connection() const { return m_hub_connection.ptr(); }
     void attach_hub_connection(NonnullRefPtr<HubConnection>);
     WebView::Settings& settings() const { return *m_settings; }
+    Optional<u16> devtools_port() const { return m_devtools_port; }
     Bookmarks& bookmarks() const { return *m_bookmarks; }
     BookmarkStore& bookmark_store() const { return *m_bookmark_store; }
     WebView::HistoryStore& history_store() const { return *m_history_store; }
@@ -70,6 +72,9 @@ private:
 
     // Application initializes these when loading the profile. Legacy accessors stay pinned to the startup context.
     OwnPtr<WebView::Settings> m_settings;
+    Optional<u16> m_devtools_port;
+    bool m_gpu_painting_enabled { true };
+    bool m_cpu_painting_bar_dismissed { false };
     OwnPtr<SessionStore> m_session_store;
     OwnPtr<SessionStore> m_private_session_store;
     OwnPtr<WebView::FaviconStore> m_favicon_store;

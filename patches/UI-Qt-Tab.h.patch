@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/Tab.h b/ladybird/UI/Qt/Tab.h
-index 68d2e6c19da..7c111ac6aa6 100644
+index 321d3382f94..0975aa2a906 100644
 --- a/ladybird/UI/Qt/Tab.h
 +++ b/ladybird/UI/Qt/Tab.h
 @@ -7,6 +7,8 @@
@@ -11,7 +11,7 @@ index 68d2e6c19da..7c111ac6aa6 100644
  #include <AK/Function.h>
  #include <AK/HashMap.h>
  #include <AK/Optional.h>
-@@ -79,8 +81,8 @@ class Tab final
+@@ -83,8 +85,8 @@ class Tab final
  public:
      AK_ALLOC_WITH_KMALLOC;
  
@@ -22,17 +22,17 @@ index 68d2e6c19da..7c111ac6aa6 100644
      virtual ~Tab() override;
  
      WebContentView& view()
-@@ -144,6 +146,7 @@ public:
-     LocationEdit& location_edit() { return *m_location_edit; }
+@@ -149,6 +151,7 @@ public:
      WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
+     Optional<Compositing::CompositorLayersDescription> const& compositor_layers() const { return m_compositor_layers; }
  
 +    ProfileContext& profile_context() const { return m_profile; }
      void set_window(BrowserWindow&);
      void update_hover_label();
  
-@@ -228,6 +231,7 @@ private:
+@@ -238,6 +241,7 @@ private:
+     WebContentView* m_view { nullptr };
      FindInPageWidget* m_find_in_page { nullptr };
-     QPointer<RestoreSessionCard> m_restore_session_card;
      Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;
 +    ProfileContext& m_profile;
      BrowserWindow* m_window { nullptr };

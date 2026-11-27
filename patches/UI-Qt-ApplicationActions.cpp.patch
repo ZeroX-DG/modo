@@ -1,8 +1,8 @@
 diff --git a/ladybird/UI/Qt/ApplicationActions.cpp b/ladybird/UI/Qt/ApplicationActions.cpp
-index d27ab114c76..e66eee75331 100644
+index 39b861f9348..087ee841691 100644
 --- a/ladybird/UI/Qt/ApplicationActions.cpp
 +++ b/ladybird/UI/Qt/ApplicationActions.cpp
-@@ -21,26 +21,26 @@
+@@ -23,26 +23,26 @@
  
  namespace Ladybird {
  
@@ -36,7 +36,7 @@ index d27ab114c76..e66eee75331 100644
              callback(*view);
      };
  }
-@@ -53,9 +53,12 @@ static bool is_text_field(QWidget const* widget)
+@@ -55,9 +55,12 @@ static bool is_text_field(QWidget const* widget)
  // NB: Menu bar actions don't reach a focused text field in the browser chrome on their own. Run them on that field
  //     instead of on the page behind it.
  template<typename TextFieldCallback, typename ViewCallback>
@@ -51,7 +51,7 @@ index d27ab114c76..e66eee75331 100644
          auto* focus_widget = QApplication::focusWidget();
          if (auto* line_edit = qobject_cast<QLineEdit*>(focus_widget)) {
              text_field_callback(*line_edit);
-@@ -65,7 +68,7 @@ static Function<void()> on_focused_text_field_or_active_view(TextFieldCallback t
+@@ -67,7 +70,7 @@ static Function<void()> on_focused_text_field_or_active_view(TextFieldCallback t
              text_field_callback(*text_edit);
              return;
          }
@@ -60,7 +60,7 @@ index d27ab114c76..e66eee75331 100644
              view_callback(*view);
      };
  }
-@@ -90,68 +93,67 @@ static constexpr auto paste_and_match_style_text_field = [](auto& text_field) {
+@@ -92,68 +95,67 @@ static constexpr auto paste_and_match_style_text_field = [](auto& text_field) {
  };
  static constexpr auto select_all_text_field = [](auto& text_field) { text_field.selectAll(); };
  
@@ -159,7 +159,7 @@ index d27ab114c76..e66eee75331 100644
          view.reset_zoom();
      }));
  
-@@ -160,18 +162,18 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
+@@ -162,18 +164,18 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
      m_zoom_menu->add_action(*m_zoom_out_action);
      m_zoom_menu->add_action(*m_reset_zoom_action);
  
@@ -184,7 +184,7 @@ index d27ab114c76..e66eee75331 100644
          };
      };
  
-@@ -181,8 +183,8 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
+@@ -183,8 +185,8 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
      m_color_scheme_menu->add_action(Action::create_checkable("Light"sv, ActionID::PreferredColorScheme, set_website_color_scheme(WebView::ThemePreference::Light)));
      update_website_color_scheme_actions();
  
@@ -195,7 +195,7 @@ index d27ab114c76..e66eee75331 100644
      };
  
      m_contrast_menu = Menu::create_group("Contrast"sv);
-@@ -192,8 +194,8 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
+@@ -194,8 +196,8 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
      m_contrast_menu->add_action(Action::create_checkable("No Preference"sv, ActionID::PreferredContrast, set_contrast(Web::CSS::PreferredContrast::NoPreference)));
      m_contrast_menu->items().first().get<NonnullRefPtr<Action>>()->set_checked(true);
  
@@ -206,7 +206,7 @@ index d27ab114c76..e66eee75331 100644
      };
  
      m_motion_menu = Menu::create_group("Motion"sv);
-@@ -202,45 +204,45 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
+@@ -204,52 +206,52 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
      m_motion_menu->add_action(Action::create_checkable("No Preference"sv, ActionID::PreferredMotion, set_motion(Web::CSS::PreferredMotion::NoPreference)));
      m_motion_menu->items().first().get<NonnullRefPtr<Action>>()->set_checked(true);
  
@@ -230,6 +230,15 @@ index d27ab114c76..e66eee75331 100644
      });
 -    m_toggle_menu_bar_action->set_checked(Application::settings().appearance().show_menu_bar);
 +    m_toggle_menu_bar_action->set_checked(m_profile.settings().appearance().show_menu_bar);
+ 
+-    m_navigate_back_action = Action::create("Back"sv, ActionID::NavigateBack, on_active_view([](RemoteView& view) {
++    m_navigate_back_action = Action::create("Back"sv, ActionID::NavigateBack, on_active_view(m_profile, [](RemoteView& view) {
+         view.traverse_the_history_by_delta(-1);
+     }));
+-    m_navigate_forward_action = Action::create("Forward"sv, ActionID::NavigateForward, on_active_view([](RemoteView& view) {
++    m_navigate_forward_action = Action::create("Forward"sv, ActionID::NavigateForward, on_active_view(m_profile, [](RemoteView& view) {
+         view.traverse_the_history_by_delta(+1);
+     }));
  
      m_history_menu = Menu::create("History"sv);
 -    m_history_menu->add_action(Action::create("View History"sv, ActionID::ViewHistory, [] {
@@ -268,7 +277,7 @@ index d27ab114c76..e66eee75331 100644
          view.report_website_issue();
      }));
  
-@@ -255,66 +257,65 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
+@@ -264,47 +266,46 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
  ApplicationActions::~ApplicationActions()
  {
      QObject::disconnect(m_focus_changed_connection);
@@ -282,38 +291,40 @@ index d27ab114c76..e66eee75331 100644
  
      m_debug_menu = Menu::create("Debug"sv);
      m_debug_menu->set_visible(settings.config_variable_as_bool(WebView::ConfigVariableID::ShowAdvancedDebugMenu));
--    m_debug_menu->add_action(Action::create("Dump Session History Tree"sv, ActionID::DumpSessionHistoryTree, debug_request("dump-session-history"sv)));
--    m_debug_menu->add_action(Action::create("Dump DOM Tree"sv, ActionID::DumpDOMTree, debug_request("dump-dom-tree"sv)));
--    m_debug_menu->add_action(Action::create("Dump Layout Tree"sv, ActionID::DumpLayoutTree, debug_request("dump-layout-tree"sv)));
--    m_debug_menu->add_action(Action::create("Dump Stacking Context Tree"sv, ActionID::DumpStackingContextTree, debug_request("dump-stacking-context-tree"sv)));
--    m_debug_menu->add_action(Action::create("Dump Site Isolation Process Tree"sv, ActionID::DumpSiteIsolationProcessTree, debug_request("dump-site-isolation-process-tree"sv)));
--    m_debug_menu->add_action(Action::create("Dump Display List"sv, ActionID::DumpDisplayList, debug_request("dump-display-list"sv)));
--    m_debug_menu->add_action(Action::create("Dump Style Sheets"sv, ActionID::DumpStyleSheets, debug_request("dump-style-sheets"sv)));
--    m_debug_menu->add_action(Action::create("Dump All Resolved Styles"sv, ActionID::DumpStyles, debug_request("dump-all-resolved-styles"sv)));
--    m_debug_menu->add_action(Action::create("Dump CSS Errors"sv, ActionID::DumpCSSErrors, debug_request("dump-all-css-errors"sv)));
--    m_debug_menu->add_action(Action::create("Dump Cookies"sv, ActionID::DumpCookies, [] {
+     auto dump_menu = Menu::create("Dump"sv);
+-    dump_menu->add_action(Action::create("Session History Tree"sv, ActionID::DumpSessionHistoryTree, debug_request("dump-session-history"sv)));
+-    dump_menu->add_action(Action::create("DOM Tree"sv, ActionID::DumpDOMTree, debug_request("dump-dom-tree"sv)));
+-    dump_menu->add_action(Action::create("Layout Tree"sv, ActionID::DumpLayoutTree, debug_request("dump-layout-tree"sv)));
+-    dump_menu->add_action(Action::create("Stacking Context Tree"sv, ActionID::DumpStackingContextTree, debug_request("dump-stacking-context-tree"sv)));
+-    dump_menu->add_action(Action::create("Site Isolation Process Tree"sv, ActionID::DumpSiteIsolationProcessTree, debug_request("dump-site-isolation-process-tree"sv)));
+-    dump_menu->add_action(Action::create("Display List"sv, ActionID::DumpDisplayList, debug_request("dump-display-list"sv)));
+-    dump_menu->add_action(Action::create("Style Sheets"sv, ActionID::DumpStyleSheets, debug_request("dump-style-sheets"sv)));
+-    dump_menu->add_action(Action::create("All Resolved Styles"sv, ActionID::DumpStyles, debug_request("dump-all-resolved-styles"sv)));
+-    dump_menu->add_action(Action::create("CSS Errors"sv, ActionID::DumpCSSErrors, debug_request("dump-all-css-errors"sv)));
+-    dump_menu->add_action(Action::create("Cookies"sv, ActionID::DumpCookies, [] {
 -        HubConnection::the().async_dump_cookies();
-+    m_debug_menu->add_action(Action::create("Dump Session History Tree"sv, ActionID::DumpSessionHistoryTree, debug_request(m_profile, "dump-session-history"sv)));
-+    m_debug_menu->add_action(Action::create("Dump DOM Tree"sv, ActionID::DumpDOMTree, debug_request(m_profile, "dump-dom-tree"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Layout Tree"sv, ActionID::DumpLayoutTree, debug_request(m_profile, "dump-layout-tree"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Stacking Context Tree"sv, ActionID::DumpStackingContextTree, debug_request(m_profile, "dump-stacking-context-tree"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Site Isolation Process Tree"sv, ActionID::DumpSiteIsolationProcessTree, debug_request(m_profile, "dump-site-isolation-process-tree"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Display List"sv, ActionID::DumpDisplayList, debug_request(m_profile, "dump-display-list"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Style Sheets"sv, ActionID::DumpStyleSheets, debug_request(m_profile, "dump-style-sheets"sv)));
-+    m_debug_menu->add_action(Action::create("Dump All Resolved Styles"sv, ActionID::DumpStyles, debug_request(m_profile, "dump-all-resolved-styles"sv)));
-+    m_debug_menu->add_action(Action::create("Dump CSS Errors"sv, ActionID::DumpCSSErrors, debug_request(m_profile, "dump-all-css-errors"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Cookies"sv, ActionID::DumpCookies, [this] {
-+        (*m_profile.hub_connection()).async_dump_cookies();
++    dump_menu->add_action(Action::create("Session History Tree"sv, ActionID::DumpSessionHistoryTree, debug_request(m_profile, "dump-session-history"sv)));
++    dump_menu->add_action(Action::create("DOM Tree"sv, ActionID::DumpDOMTree, debug_request(m_profile, "dump-dom-tree"sv)));
++    dump_menu->add_action(Action::create("Layout Tree"sv, ActionID::DumpLayoutTree, debug_request(m_profile, "dump-layout-tree"sv)));
++    dump_menu->add_action(Action::create("Stacking Context Tree"sv, ActionID::DumpStackingContextTree, debug_request(m_profile, "dump-stacking-context-tree"sv)));
++    dump_menu->add_action(Action::create("Site Isolation Process Tree"sv, ActionID::DumpSiteIsolationProcessTree, debug_request(m_profile, "dump-site-isolation-process-tree"sv)));
++    dump_menu->add_action(Action::create("Display List"sv, ActionID::DumpDisplayList, debug_request(m_profile, "dump-display-list"sv)));
++    dump_menu->add_action(Action::create("Style Sheets"sv, ActionID::DumpStyleSheets, debug_request(m_profile, "dump-style-sheets"sv)));
++    dump_menu->add_action(Action::create("All Resolved Styles"sv, ActionID::DumpStyles, debug_request(m_profile, "dump-all-resolved-styles"sv)));
++    dump_menu->add_action(Action::create("CSS Errors"sv, ActionID::DumpCSSErrors, debug_request(m_profile, "dump-all-css-errors"sv)));
++    dump_menu->add_action(Action::create("Cookies"sv, ActionID::DumpCookies, [this] {
++        m_profile.hub_connection()->async_dump_cookies();
      }));
--    m_debug_menu->add_action(Action::create("Dump Local Storage"sv, ActionID::DumpLocalStorage, debug_request("dump-local-storage"sv)));
--    m_debug_menu->add_action(Action::create("Dump Session Storage"sv, ActionID::DumpSessionStorage, debug_request("dump-session-storage"sv)));
--    m_debug_menu->add_action(Action::create("Dump GC Graph"sv, ActionID::DumpGCGraph, on_active_view([](RemoteView& view) {
+-    dump_menu->add_action(Action::create("Local Storage"sv, ActionID::DumpLocalStorage, debug_request("dump-local-storage"sv)));
+-    dump_menu->add_action(Action::create("Session Storage"sv, ActionID::DumpSessionStorage, debug_request("dump-session-storage"sv)));
+-    dump_menu->add_action(Action::create("GC Graph"sv, ActionID::DumpGCGraph, on_active_view([](RemoteView& view) {
 -        HubConnection::the().async_view_dump_gc_graph(view.view_id());
-+    m_debug_menu->add_action(Action::create("Dump Local Storage"sv, ActionID::DumpLocalStorage, debug_request(m_profile, "dump-local-storage"sv)));
-+    m_debug_menu->add_action(Action::create("Dump Session Storage"sv, ActionID::DumpSessionStorage, debug_request(m_profile, "dump-session-storage"sv)));
-+    m_debug_menu->add_action(Action::create("Dump GC Graph"sv, ActionID::DumpGCGraph, on_active_view(m_profile, [](RemoteView& view) {
++    dump_menu->add_action(Action::create("Local Storage"sv, ActionID::DumpLocalStorage, debug_request(m_profile, "dump-local-storage"sv)));
++    dump_menu->add_action(Action::create("Session Storage"sv, ActionID::DumpSessionStorage, debug_request(m_profile, "dump-session-storage"sv)));
++    dump_menu->add_action(Action::create("GC Graph"sv, ActionID::DumpGCGraph, on_active_view(m_profile, [](RemoteView& view) {
 +        view.hub().async_view_dump_gc_graph(view.view_id());
      })));
+     m_debug_menu->add_submenu(move(dump_menu));
      m_debug_menu->add_separator();
  
 -    auto add_switch = [&](RefPtr<Action>& action, StringView name, ActionID id, bool checked, void (*set)(bool)) {
@@ -334,6 +345,10 @@ index d27ab114c76..e66eee75331 100644
 +    add_switch(m_show_caret_hit_test_debug_overlay_action, "Show Caret Hit Test Debug Overlay"sv, ActionID::ShowCaretHitTestDebugOverlay, false, [this](bool shows) {
 +        (*m_profile.hub_connection()).async_set_shows_caret_hit_test_debug_overlay(shows);
      });
+     auto shows_compositor_layers = Core::Environment::has("LADYBIRD_SHOW_COMPOSITOR_LAYERS"sv);
+     add_switch(m_show_compositor_layers_action, "Show Compositor Layers and Tiles"sv, ActionID::ShowCompositorLayers, shows_compositor_layers, [](bool shows) {
+@@ -316,24 +317,24 @@ void ApplicationActions::create_debug_menu(PageOptions const& options)
+     }
  
      m_show_tab_performance_monitor_action = Action::create_checkable("Show Tab Performance Monitor"sv, ActionID::ShowTabPerformanceMonitor, [this] {
 -        Application::settings().set_config_variable(WebView::ConfigVariableID::ShowTabPerformanceMonitor, m_show_tab_performance_monitor_action->checked());
@@ -365,7 +380,7 @@ index d27ab114c76..e66eee75331 100644
          });
          action->set_checked(options.user_agent == user_agent);
          spoof_user_agent_menu->add_action(move(action));
-@@ -325,8 +326,8 @@ void ApplicationActions::create_debug_menu(PageOptions const& options)
+@@ -344,8 +345,8 @@ void ApplicationActions::create_debug_menu(PageOptions const& options)
  
      auto navigator_compatibility_mode_menu = Menu::create_group("Navigator Compatibility Mode"sv);
      auto add_navigator_compatibility_mode = [&](StringView name, Web::NavigatorCompatibilityMode mode) {
@@ -376,7 +391,7 @@ index d27ab114c76..e66eee75331 100644
          });
          action->set_checked(options.navigator_compatibility_mode == mode);
          navigator_compatibility_mode_menu->add_action(move(action));
-@@ -339,17 +340,17 @@ void ApplicationActions::create_debug_menu(PageOptions const& options)
+@@ -358,17 +359,17 @@ void ApplicationActions::create_debug_menu(PageOptions const& options)
      m_debug_menu->add_submenu(move(navigator_compatibility_mode_menu));
      m_debug_menu->add_separator();
  
@@ -398,8 +413,8 @@ index d27ab114c76..e66eee75331 100644
 +    auto* view = active_view(m_profile);
      // NB: The page's undo state says nothing about a focused text field, where these actions go instead.
      auto text_field_has_focus = is_text_field(QApplication::focusWidget());
-     m_undo_action->set_enabled(text_field_has_focus || (view && view->can_undo()));
-@@ -361,8 +362,8 @@ void ApplicationActions::update_for_active_view()
+     m_navigate_back_action->set_enabled(view && view->can_navigate_back());
+@@ -382,8 +383,8 @@ void ApplicationActions::update_for_active_view()
  
  void ApplicationActions::update_force_dark_action()
  {
@@ -410,7 +425,7 @@ index d27ab114c76..e66eee75331 100644
      m_force_dark_action->set_enabled(view && view->is_private() == WebView::IsPrivate::No && !view->current_host_for_settings().is_empty());
      m_force_dark_action->set_checked(view ? settings.force_dark_for_host(view->current_host_for_settings()) : settings.content_settings().enable_force_dark);
  }
-@@ -374,7 +375,7 @@ void ApplicationActions::devtools_enabled_changed(bool enabled)
+@@ -395,7 +396,7 @@ void ApplicationActions::devtools_enabled_changed(bool enabled)
  
  void ApplicationActions::update_website_color_scheme_actions()
  {
@@ -419,7 +434,7 @@ index d27ab114c76..e66eee75331 100644
      auto index = preference == WebView::ThemePreference::System ? 0 : preference == WebView::ThemePreference::Dark ? 1
                                                                                                                     : 2;
      m_color_scheme_menu->items()[index].get<NonnullRefPtr<Action>>()->set_checked(true);
-@@ -382,7 +383,7 @@ void ApplicationActions::update_website_color_scheme_actions()
+@@ -403,7 +404,7 @@ void ApplicationActions::update_website_color_scheme_actions()
  
  void ApplicationActions::update_vertical_tabs_action()
  {
@@ -428,7 +443,7 @@ index d27ab114c76..e66eee75331 100644
      m_toggle_vertical_tabs_expanded_action->set_visible(tab_settings.vertical_tabs_enabled);
      m_toggle_vertical_tabs_expanded_action->set_engaged(tab_settings.vertical_tabs_expanded);
      auto text = tab_settings.vertical_tabs_expanded ? "Hide Sidebar"sv : "Show Sidebar"sv;
-@@ -392,7 +393,7 @@ void ApplicationActions::update_vertical_tabs_action()
+@@ -413,7 +414,7 @@ void ApplicationActions::update_vertical_tabs_action()
  
  void ApplicationActions::appearance_changed()
  {
@@ -437,7 +452,7 @@ index d27ab114c76..e66eee75331 100644
      update_website_color_scheme_actions();
  }
  
-@@ -408,7 +409,7 @@ void ApplicationActions::tab_settings_changed()
+@@ -429,7 +430,7 @@ void ApplicationActions::tab_settings_changed()
  
  void ApplicationActions::config_variable_changed(WebView::ConfigVariableID variable)
  {

@@ -1,8 +1,8 @@
 diff --git a/ladybird/UI/Qt/main.cpp b/ladybird/UI/Qt/main.cpp
-index 06e45c2d4f2..28590ed16d7 100644
+index 60df5098249..e4ce9688d7f 100644
 --- a/ladybird/UI/Qt/main.cpp
 +++ b/ladybird/UI/Qt/main.cpp
-@@ -89,10 +89,17 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+@@ -99,10 +99,17 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
          };
  
          // NB: URLs from outside the browser, such as a link clicked in another app, never open in a private window.
@@ -23,7 +23,7 @@ index 06e45c2d4f2..28590ed16d7 100644
                  return;
              }
  
-@@ -105,8 +112,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+@@ -115,8 +122,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
              window.raise();
          };
  

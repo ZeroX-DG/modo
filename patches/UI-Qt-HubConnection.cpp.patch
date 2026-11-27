@@ -1,8 +1,8 @@
 diff --git a/ladybird/UI/Qt/HubConnection.cpp b/ladybird/UI/Qt/HubConnection.cpp
-index 5c55785028b..eb660d95c90 100644
+index 5ee3832c98e..fe5cd00d9a3 100644
 --- a/ladybird/UI/Qt/HubConnection.cpp
 +++ b/ladybird/UI/Qt/HubConnection.cpp
-@@ -20,27 +20,45 @@
+@@ -20,29 +20,41 @@
  
  namespace Ladybird {
  
@@ -13,14 +13,15 @@ index 5c55785028b..eb660d95c90 100644
      : IPC::ConnectionToServer<HubClientEndpoint, HubServerEndpoint>(*this, move(transport))
  {
 -    s_the = this;
-+
  }
  
- HubConnection::~HubConnection()
- {
--    s_the = nullptr;
-+
- }
+-HubConnection::~HubConnection()
+-{
+-    // NB: A connection can outlive the one that took its place, as when a launch connects to a second Hub.
+-    if (s_the == this)
+-        s_the = nullptr;
+-}
++HubConnection::~HubConnection() = default;
  
  HubConnection& HubConnection::the()
  {
@@ -53,7 +54,7 @@ index 5c55785028b..eb660d95c90 100644
  }
  
  void HubConnection::did_initialize()
-@@ -98,101 +116,101 @@ void HubConnection::request_finished(u64 request_id, bool had_network_error, Opt
+@@ -100,101 +112,101 @@ void HubConnection::request_finished(u64 request_id, bool had_network_error, Opt
  
  void HubConnection::view_install_backing_stores(u64 view_id, u64 page_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores)
  {
@@ -117,11 +118,11 @@ index 5c55785028b..eb660d95c90 100644
          view->did_clear_backing_stores();
  }
  
- void HubConnection::view_set_remote_layer(u64 view_id, u32 core_animation_context_id)
+ void HubConnection::view_set_remote_layer(u64 view_id, Compositing::RemoteLayerHostHandle host_handle)
  {
 -    if (auto* view = RemoteView::find(view_id))
 +    if (auto* view = profile_context().find_view(view_id))
-         view->did_set_remote_layer(core_animation_context_id);
+         view->did_set_remote_layer(host_handle);
  }
  
  void HubConnection::view_did_present_frame_in_remote_layer(u64 view_id, Gfx::IntSize size, double device_pixel_ratio)
@@ -173,7 +174,7 @@ index 5c55785028b..eb660d95c90 100644
          view->on_open_new_view(activate_tab, hints, new_view_id);
      else
          async_destroy_view(new_view_id);
-@@ -200,7 +218,7 @@ void HubConnection::view_open_new_view(u64 view_id, u64 new_view_id, Hub::ViewSt
+@@ -202,7 +214,7 @@ void HubConnection::view_open_new_view(u64 view_id, u64 new_view_id, Hub::ViewSt
  
  void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> favicon)
  {
@@ -182,7 +183,7 @@ index 5c55785028b..eb660d95c90 100644
      if (!view)
          return;
      if (favicon.has_value() && favicon->is_valid())
-@@ -217,73 +235,73 @@ void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitm
+@@ -219,73 +231,73 @@ void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitm
  
  void HubConnection::view_request_before_unload(u64 view_id, u64 answer_id, String source)
  {
@@ -271,7 +272,7 @@ index 5c55785028b..eb660d95c90 100644
  }
  
  void HubConnection::app_set_clipboard_text(String text, WebView::Application::ClipboardType type)
-@@ -303,7 +321,7 @@ void HubConnection::app_update_tabs_display()
+@@ -305,7 +317,7 @@ void HubConnection::app_update_tabs_display()
  
  void HubConnection::app_did_clear_history_since(UnixDateTime since)
  {
@@ -280,18 +281,24 @@ index 5c55785028b..eb660d95c90 100644
  }
  
  void HubConnection::app_quit_for_signal()
-@@ -313,27 +331,27 @@ void HubConnection::app_quit_for_signal()
+@@ -315,32 +327,32 @@ void HubConnection::app_quit_for_signal()
  
- void HubConnection::app_did_enable_devtools()
+ void HubConnection::app_did_enable_devtools(u16 port)
  {
--    Application::the().did_enable_devtools();
-+    Application::the().did_enable_devtools(profile_context());
+-    Application::the().did_enable_devtools(port);
++    Application::the().did_enable_devtools(profile_context(), port);
  }
  
  void HubConnection::app_did_disable_devtools()
  {
 -    Application::the().did_disable_devtools();
 +    Application::the().did_disable_devtools(profile_context());
+ }
+ 
+ void HubConnection::app_gpu_painting_changed(bool gpu_painting_enabled)
+ {
+-    Application::the().did_change_gpu_painting(gpu_painting_enabled);
++    Application::the().did_change_gpu_painting(profile_context(), gpu_painting_enabled);
  }
  
  void HubConnection::app_open_urls_in_new_tabs(Vector<URL::URL> urls)
@@ -313,7 +320,7 @@ index 5c55785028b..eb660d95c90 100644
  }
  
  void HubConnection::app_display_error_dialog(String message)
-@@ -358,42 +376,42 @@ void HubConnection::app_read_clipboard_item(u64 request_id)
+@@ -377,42 +389,42 @@ void HubConnection::app_read_clipboard_item(u64 request_id)
  
  void HubConnection::app_ask_user_for_download_path(u64 request_id, ByteString file)
  {
@@ -363,8 +370,8 @@ index 5c55785028b..eb660d95c90 100644
 +    Application::the().close_picture_in_picture_window(profile_context(), view_id);
  }
  
- void HubConnection::notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon)
-@@ -427,8 +445,12 @@ Core::GeolocationProvider* HubConnection::ensure_geolocation_provider()
+ void HubConnection::media_session_update(Optional<Web::MediaSession::MediaSessionState> state)
+@@ -452,8 +464,12 @@ Core::GeolocationProvider* HubConnection::ensure_geolocation_provider()
          return nullptr;
      }
      m_geolocation_provider = provider.release_value();
@@ -379,7 +386,7 @@ index 5c55785028b..eb660d95c90 100644
      };
      async_geolocation_authorization_changed(m_geolocation_provider->authorization());
      return m_geolocation_provider.ptr();
-@@ -454,13 +476,21 @@ void HubConnection::geolocation_request_position(u64 id)
+@@ -479,13 +495,21 @@ void HubConnection::geolocation_request_position(u64 id)
          return;
      }
      auto request = provider->request_current_position(
@@ -407,7 +414,7 @@ index 5c55785028b..eb660d95c90 100644
          });
      if (request.is_error()) {
          async_geolocation_error(id, request.release_error());
-@@ -483,8 +513,16 @@ void HubConnection::geolocation_start_watching(u64 id)
+@@ -508,8 +532,16 @@ void HubConnection::geolocation_start_watching(u64 id)
          return;
      }
      auto watch = provider->start_watching_position(
@@ -426,7 +433,7 @@ index 5c55785028b..eb660d95c90 100644
      if (watch.is_error()) {
          async_geolocation_error(id, watch.release_error());
          return;
-@@ -505,8 +543,12 @@ void HubConnection::translator_detect_language(u64 request_id, Web::TranslationL
+@@ -530,8 +562,12 @@ void HubConnection::translator_detect_language(u64 request_id, Web::TranslationL
          async_translator_language_detected(request_id, {});
          return;
      }
@@ -441,7 +448,7 @@ index 5c55785028b..eb660d95c90 100644
      });
  }
  
-@@ -517,8 +559,12 @@ void HubConnection::translator_target_languages(u64 request_id, String source_la
+@@ -542,8 +578,12 @@ void HubConnection::translator_target_languages(u64 request_id, String source_la
          async_translator_target_languages_ready(request_id, {});
          return;
      }
@@ -456,7 +463,7 @@ index 5c55785028b..eb660d95c90 100644
      });
  }
  
-@@ -547,8 +593,12 @@ void HubConnection::translator_translate(u64 request_id, u64 session_id, Web::Tr
+@@ -572,8 +612,12 @@ void HubConnection::translator_translate(u64 request_id, u64 session_id, Web::Tr
          async_translator_translation_finished(request_id, {});
          return;
      }
@@ -471,7 +478,7 @@ index 5c55785028b..eb660d95c90 100644
      });
  }
  
-@@ -565,8 +615,12 @@ void HubConnection::microphone_request_authorization()
+@@ -590,8 +634,12 @@ void HubConnection::microphone_request_authorization()
          async_microphone_authorization_changed(WebView::MicrophoneAuthorization::Authorized);
          return;
      }
@@ -486,7 +493,7 @@ index 5c55785028b..eb660d95c90 100644
      });
  }
  
-@@ -576,15 +630,27 @@ void HubConnection::gamepad_start(bool ignore_system_gamepads)
+@@ -613,15 +661,27 @@ void HubConnection::gamepad_start(bool ignore_system_gamepads)
      if (m_gamepad_source)
          return;
      m_gamepad_source = make<Gamepad::SDLGamepadSource>(ignore_system_gamepads ? Gamepad::IgnoreSystemGamepads::Yes : Gamepad::IgnoreSystemGamepads::No);
@@ -520,7 +527,7 @@ index 5c55785028b..eb660d95c90 100644
      };
      m_gamepad_source->start();
  }
-@@ -627,8 +693,12 @@ void HubConnection::spell_checker_check(u64 request_id, i64 document_tag, Utf16S
+@@ -664,8 +724,12 @@ void HubConnection::spell_checker_check(u64 request_id, i64 document_tag, Utf16S
          async_spell_checker_checked(request_id, {});
          return;
      }
@@ -535,7 +542,7 @@ index 5c55785028b..eb660d95c90 100644
      });
  }
  
-@@ -639,8 +709,12 @@ void HubConnection::spell_checker_guesses(u64 request_id, i64 document_tag, Utf1
+@@ -676,8 +740,12 @@ void HubConnection::spell_checker_guesses(u64 request_id, i64 document_tag, Utf1
          async_spell_checker_guessed(request_id, {});
          return;
      }
@@ -550,7 +557,7 @@ index 5c55785028b..eb660d95c90 100644
      });
  }
  
-@@ -663,79 +737,83 @@ void HubConnection::spell_checker_suggest(u64 request_id, i64 document_tag, Utf1
+@@ -700,51 +768,55 @@ void HubConnection::spell_checker_suggest(u64 request_id, i64 document_tag, Utf1
          async_spell_checker_suggested(request_id, {});
          return;
      }
@@ -616,6 +623,7 @@ index 5c55785028b..eb660d95c90 100644
          view->did_get_page_dumps(request_id, move(dumps));
  }
  
+@@ -764,28 +836,28 @@ void HubConnection::platform_features_description(u64 request_id, ByteString des
  void HubConnection::app_open_new_tab(Vector<URL::URL> urls)
  {
      if (auto& application = Application::the(); application.on_new_tab)
@@ -649,7 +657,7 @@ index 5c55785028b..eb660d95c90 100644
  }
  
  void HubConnection::set_settings_from_hub(JsonValue const& settings)
-@@ -768,63 +846,63 @@ void HubConnection::settings_changed(ByteString settings_json, u64 last_applied_
+@@ -818,63 +890,63 @@ void HubConnection::settings_changed(ByteString settings_json, u64 last_applied_
          WebView::Settings::apply_changes(new_settings, change.changes);
      m_last_known_settings = new_settings;
  
@@ -724,7 +732,7 @@ index 5c55785028b..eb660d95c90 100644
          // NB: Whether the page is bookmarked depends on its URL alone, and most state changes leave that as it is.
          auto url_changed = view->url() != state.url;
          view->set_state(move(state));
-@@ -838,13 +916,13 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
+@@ -888,13 +960,13 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
  
  void HubConnection::view_load_start(u64 view_id)
  {
@@ -740,13 +748,20 @@ index 5c55785028b..eb660d95c90 100644
      if (!view)
          return;
      view->did_finish_loading(url);
-@@ -854,277 +932,277 @@ void HubConnection::view_load_finish(u64 view_id, URL::URL url)
+@@ -904,295 +976,295 @@ void HubConnection::view_load_finish(u64 view_id, URL::URL url)
  
  void HubConnection::view_activate_tab(u64 view_id)
  {
 -    if (auto* view = RemoteView::find(view_id); view && view->on_activate_tab)
 +    if (auto* view = profile_context().find_view(view_id); view && view->on_activate_tab)
          view->on_activate_tab();
+ }
+ 
+ void HubConnection::view_discard(u64 view_id)
+ {
+-    if (auto* view = RemoteView::find(view_id); view && view->on_discard)
++    if (auto* view = profile_context().find_view(view_id); view && view->on_discard)
+         view->on_discard();
  }
  
  void HubConnection::view_close(u64 view_id)
@@ -1001,6 +1016,13 @@ index 5c55785028b..eb660d95c90 100644
          view->on_request_file_picker(move(accepted_file_types), move(allow_multiple_files));
  }
  
+ void HubConnection::view_show_validation_message(u64 view_id, Gfx::IntPoint position, Utf16String message)
+ {
+-    if (auto* view = RemoteView::find(view_id); view && view->on_show_validation_message)
++    if (auto* view = profile_context().find_view(view_id); view && view->on_show_validation_message)
+         view->on_show_validation_message(position, message);
+ }
+ 
  void HubConnection::view_request_select_dropdown(u64 view_id, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)
  {
 -    if (auto* view = RemoteView::find(view_id); view && view->on_request_select_dropdown)
@@ -1062,5 +1084,12 @@ index 5c55785028b..eb660d95c90 100644
 -    if (auto* view = RemoteView::find(view_id); view && view->on_performance_stats)
 +    if (auto* view = profile_context().find_view(view_id); view && view->on_performance_stats)
          view->on_performance_stats(move(stats));
+ }
+ 
+ void HubConnection::view_compositor_layers_change(u64 view_id, Compositing::CompositorLayersDescription layers)
+ {
+-    if (auto* view = RemoteView::find(view_id); view && view->on_compositor_layers_change)
++    if (auto* view = profile_context().find_view(view_id); view && view->on_compositor_layers_change)
+         view->on_compositor_layers_change(layers);
  }
  

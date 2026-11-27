@@ -1,17 +1,35 @@
 diff --git a/ladybird/UI/CMakeLists.txt b/ladybird/UI/CMakeLists.txt
-index d8528197a76..b932de6c704 100644
+index 524499cab6e..8fcf16527fe 100644
 --- a/ladybird/UI/CMakeLists.txt
 +++ b/ladybird/UI/CMakeLists.txt
-@@ -20,7 +20,7 @@ endif()
+@@ -22,7 +22,7 @@ if (APPLE)
+     # NB: The application bundle is put together here rather than by CMake, which would name the bundle after the
+     #     executable. The executable shares its lowercase name with the other platforms, so that pgrep finds it along
+     #     with the helpers, which live next to it.
+-    set(LADYBIRD_BUNDLE_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Ladybird.app")
++    set(LADYBIRD_BUNDLE_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Modo.app")
+ endif()
+ 
+ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
+@@ -50,7 +50,7 @@ endif()
  
  function(create_ladybird_bundle target_name)
      set_target_properties(${target_name} PROPERTIES
--        OUTPUT_NAME "Ladybird"
+-        OUTPUT_NAME "ladybird"
 +        OUTPUT_NAME "Modo"
-         MACOSX_BUNDLE_GUI_IDENTIFIER org.ladybird.Ladybird
-         MACOSX_BUNDLE_BUNDLE_VERSION ${LADYBIRD_BROWSER_VERSION}
-         MACOSX_BUNDLE_SHORT_VERSION_STRING ${LADYBIRD_BROWSER_VERSION}
-@@ -123,6 +123,7 @@ target_link_libraries(${LADYBIRD_TARGET} OpenSSL::Crypto OpenSSL::SSL)
+         WIN32_EXECUTABLE TRUE
+     )
+ 
+@@ -58,7 +58,7 @@ function(create_ladybird_bundle target_name)
+         set(bundle_dir "${LADYBIRD_BUNDLE_DIR}")
+         set_target_properties(${target_name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${bundle_dir}/Contents/MacOS")
+ 
+-        set(MACOSX_BUNDLE_GUI_IDENTIFIER ${LADYBIRD_BUNDLE_IDENTIFIER})
++        set(MACOSX_BUNDLE_GUI_IDENTIFIER org.modo.Modo)
+         set(MACOSX_BUNDLE_BUNDLE_VERSION ${LADYBIRD_BROWSER_VERSION})
+         set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${LADYBIRD_BROWSER_VERSION})
+         set(info_plist "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-Info.plist")
+@@ -185,6 +185,7 @@ target_link_libraries(${LADYBIRD_TARGET} OpenSSL::Crypto OpenSSL::SSL)
  
  target_include_directories(${LADYBIRD_TARGET} ${CMAKE_CURRENT_BINARY_DIR})
  target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR})

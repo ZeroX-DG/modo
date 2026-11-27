@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/ContextMenus.cpp b/ladybird/UI/Qt/ContextMenus.cpp
-index a372c688016..07737d6c471 100644
+index 520ab3d3054..cf66f48592d 100644
 --- a/ladybird/UI/Qt/ContextMenus.cpp
 +++ b/ladybird/UI/Qt/ContextMenus.cpp
 @@ -22,10 +22,10 @@ using WebView::ContextMenuRequest;
@@ -308,14 +308,13 @@ index a372c688016..07737d6c471 100644
          };
      };
  
-@@ -347,15 +347,15 @@ static NonnullRefPtr<Menu> create_media_context_menu(RemoteView& view, ContextMe
-     menu->add_separator();
-     if (media.media_url.has_value()) {
+@@ -349,14 +349,14 @@ static NonnullRefPtr<Menu> create_media_context_menu(RemoteView& view, ContextMe
          auto url = *media.media_url;
--        add_open_in_new_tab_action(*menu, view_id, media.is_video ? "Open Video in New Tab"sv : "Open Audio in New Tab"sv, url, request.navigation);
-+        add_open_in_new_tab_action(*menu, source_view, media.is_video ? "Open Video in New Tab"sv : "Open Audio in New Tab"sv, url, request.navigation);
+         // NB: The page controls the media URL, so it's opened only as a navigation from the page.
          if (request.navigation.has_value()) {
+-            add_open_in_new_tab_action(*menu, view_id, media.is_video ? "Open Video in New Tab"sv : "Open Audio in New Tab"sv, url, request.navigation);
 -            menu->add_action(Action::create(media.is_video ? "Open Video"sv : "Open Audio"sv, media.is_video ? ActionID::OpenVideo : ActionID::OpenAudio, on_view(view_id, [navigation = *request.navigation](RemoteView& view) {
++            add_open_in_new_tab_action(*menu, source_view, media.is_video ? "Open Video in New Tab"sv : "Open Audio in New Tab"sv, url, request.navigation);
 +            menu->add_action(Action::create(media.is_video ? "Open Video"sv : "Open Audio"sv, media.is_video ? ActionID::OpenVideo : ActionID::OpenAudio, on_view(source_view, [navigation = *request.navigation](RemoteView& view) {
                  view.load(navigation);
              })));

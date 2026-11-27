@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/BookmarksBar.h b/ladybird/UI/Qt/BookmarksBar.h
-index 6c21730a952..dee649d6ac8 100644
+index 5bc836e7d6c..3b9bc99a54b 100644
 --- a/ladybird/UI/Qt/BookmarksBar.h
 +++ b/ladybird/UI/Qt/BookmarksBar.h
 @@ -6,6 +6,8 @@
@@ -17,18 +17,18 @@ index 6c21730a952..dee649d6ac8 100644
  
 -    explicit BookmarksBar(QWidget* parent);
 +    explicit BookmarksBar(ProfileContext&, QWidget* parent);
+     virtual ~BookmarksBar() override;
  
      void rebuild();
-     void update_chrome_style();
-@@ -44,6 +46,7 @@ public:
-     void show_context_menu(QPoint, Optional<BookmarkItem const&>, Optional<String const&> target_folder_id, Optional<String const&> parent_folder_id);
+@@ -45,6 +47,7 @@ public:
+     QMenu* overflow_menu() const;
  
  private:
 +    ProfileContext& m_profile;
      virtual bool eventFilter(QObject* object, QEvent* event) override;
+     virtual void paintEvent(QPaintEvent*) override;
  
-     bool handle_left_mouse_click(QMouseEvent*, QObject*);
-@@ -95,6 +98,7 @@ private:
+@@ -155,6 +158,7 @@ private:
      void set_hover_expanded(bool);
      void set_view_overlay_height(int);
  

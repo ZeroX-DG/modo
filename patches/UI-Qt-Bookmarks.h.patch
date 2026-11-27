@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/Bookmarks.h b/ladybird/UI/Qt/Bookmarks.h
-index 40c094dd4a1..495afcac2ba 100644
+index 4ca3372d238..b9682805b96 100644
 --- a/ladybird/UI/Qt/Bookmarks.h
 +++ b/ladybird/UI/Qt/Bookmarks.h
 @@ -6,6 +6,8 @@

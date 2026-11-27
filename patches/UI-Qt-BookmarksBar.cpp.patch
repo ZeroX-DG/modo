@@ -1,9 +1,9 @@
 diff --git a/ladybird/UI/Qt/BookmarksBar.cpp b/ladybird/UI/Qt/BookmarksBar.cpp
-index 9e920f05cb4..2a4f2f3f6fb 100644
+index 4434a1428f7..617727c105e 100644
 --- a/ladybird/UI/Qt/BookmarksBar.cpp
 +++ b/ladybird/UI/Qt/BookmarksBar.cpp
-@@ -201,8 +201,9 @@ static void install_menu_event_filter(QObject* filter, QMenu* menu)
-     }
+@@ -339,8 +339,9 @@ static QString bookmark_item_id(QAction const& action)
+     return entry->property("id").toString();
  }
  
 -BookmarksBar::BookmarksBar(QWidget* parent)
@@ -13,8 +13,8 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
  {
      setObjectName("LadybirdBookmarksBar");
      setIconSize({ BOOKMARK_BUTTON_ICON_SIZE, BOOKMARK_BUTTON_ICON_SIZE });
-@@ -336,7 +337,7 @@ void BookmarksBar::rebuild()
-             slide_in(*button, layout.preferred_width);
+@@ -498,7 +499,7 @@ void BookmarksBar::rebuild()
+             slide_in(*button, width);
      };
  
 -    for (auto const& item : Application::bookmarks().menu().items()) {
@@ -22,7 +22,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
          item.visit(
              [&](NonnullRefPtr<Action> const& bookmark) {
                  if (bookmark->id() != ActionID::BookmarkItem)
-@@ -393,7 +394,7 @@ void BookmarksBar::rebuild()
+@@ -592,7 +593,7 @@ QPixmap BookmarksBar::bookmark_button_image(QIcon const& icon, QString const& ti
  
  void BookmarksBar::report_context_menu_item() const
  {
@@ -31,7 +31,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
  }
  
  void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem const&> item, Optional<String const&> target_folder_id, Optional<String const&> parent_folder_id)
-@@ -408,9 +409,9 @@ void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem cons
+@@ -607,9 +608,9 @@ void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem cons
          report_context_menu_item();
  
          if (item->is_bookmark())
@@ -43,7 +43,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
      } else {
          // NB: Empty space in a folder that about:bookmarks shows adds to that folder, and elsewhere to the bar.
          m_selected_bookmark_menu_item_id = {};
-@@ -418,7 +419,7 @@ void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem cons
+@@ -617,7 +618,7 @@ void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem cons
          m_selected_bookmark_menu_parent_folder_id = {};
          report_context_menu_item();
  
@@ -52,7 +52,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
      }
  }
  
-@@ -480,13 +481,13 @@ bool BookmarksBar::handle_middle_mouse_click(QMouseEvent* event, QObject* item)
+@@ -1350,13 +1351,13 @@ bool BookmarksBar::handle_middle_mouse_click(QMouseEvent* event, QObject* item)
          extract_item_properties(action);
  
          if (m_selected_bookmark_menu_item_type == "bookmark")
@@ -62,13 +62,13 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
          if (auto* action = menu->actionAt(event->pos())) {
              extract_item_properties(action);
  
-             if (m_selected_bookmark_menu_item_type == "bookmark")
+             if (m_selected_bookmark_menu_item_type == "bookmark") {
 -                Application::bookmarks().open_in_new_tab(m_selected_bookmark_menu_item_id, activate_tab);
 +                m_profile.bookmarks().open_in_new_tab(m_selected_bookmark_menu_item_id, activate_tab);
+                 m_opened_new_tab_on_menu_press = true;
+             }
          }
-     }
- 
-@@ -504,9 +505,9 @@ bool BookmarksBar::handle_right_mouse_click(QMouseEvent* event, QObject* item)
+@@ -1376,9 +1377,9 @@ bool BookmarksBar::handle_right_mouse_click(QMouseEvent* event, QObject* item)
      auto position = event->globalPosition().toPoint();
      auto context_menu_for_selected_item = [&]() -> Menu* {
          if (m_selected_bookmark_menu_item_type == "bookmark")
@@ -80,7 +80,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
          return nullptr;
      };
  
-@@ -516,7 +517,7 @@ bool BookmarksBar::handle_right_mouse_click(QMouseEvent* event, QObject* item)
+@@ -1388,7 +1389,7 @@ bool BookmarksBar::handle_right_mouse_click(QMouseEvent* event, QObject* item)
          m_selected_bookmark_menu_parent_folder_id = {};
          report_context_menu_item();
  
@@ -89,7 +89,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
      } else if (auto* button = as_if<QToolButton>(item)) {
          extract_item_properties(button->defaultAction());
          auto* menu = context_menu_for_selected_item();
-@@ -578,8 +579,8 @@ void BookmarksBar::extract_item_properties(QObject* item)
+@@ -1450,8 +1451,8 @@ void BookmarksBar::extract_item_properties(QObject* item)
  // The bookmark menus are the selected tab's.
  WebContentView* BookmarksBar::current_view() const
  {
@@ -100,7 +100,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
          return nullptr;
      return &tab->view();
  }
-@@ -588,6 +589,7 @@ static constexpr int BOOKMARKS_BAR_HOVER_COLLAPSE_POLL_INTERVAL_MS = 250;
+@@ -1460,6 +1461,7 @@ static constexpr int BOOKMARKS_BAR_HOVER_COLLAPSE_POLL_INTERVAL_MS = 250;
  
  BookmarksBarContainer::BookmarksBarContainer(WindowToolbar& toolbar, QWidget& page_stack, QWidget* parent)
      : QWidget(parent)
@@ -108,7 +108,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
      , m_toolbar(toolbar)
      , m_page_stack(page_stack)
  {
-@@ -599,7 +601,7 @@ BookmarksBarContainer::BookmarksBarContainer(WindowToolbar& toolbar, QWidget& pa
+@@ -1471,7 +1473,7 @@ BookmarksBarContainer::BookmarksBarContainer(WindowToolbar& toolbar, QWidget& pa
      setAttribute(Qt::WA_NativeWindow);
  #endif
  
@@ -117,7 +117,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
      m_bar->show();
  
      m_hover_expand_timer = new QTimer(this);
-@@ -660,7 +662,7 @@ void BookmarksBarContainer::set_sidebar(QWidget& sidebar)
+@@ -1542,7 +1544,7 @@ void BookmarksBarContainer::set_suppressed(bool suppressed)
  
  bool BookmarksBarContainer::shows_over_page() const
  {
@@ -126,7 +126,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
  }
  
  bool BookmarksBarContainer::can_expand_on_hover() const
-@@ -699,7 +701,7 @@ void BookmarksBarContainer::update_hover()
+@@ -1584,7 +1586,7 @@ void BookmarksBarContainer::update_hover()
      }
  
      if (!m_hover_expanded && !m_hover_expand_timer->isActive()) {
@@ -135,7 +135,7 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
          m_hover_expand_timer->start(delay);
      }
  }
-@@ -715,7 +717,7 @@ void BookmarksBarContainer::set_hover_expanded(bool expanded)
+@@ -1600,7 +1602,7 @@ void BookmarksBarContainer::set_hover_expanded(bool expanded)
      m_hover_expand_animation->stop();
  
      auto duration = expanded && !SystemAppearance::prefers_reduced_motion()
@@ -144,12 +144,12 @@ index 9e920f05cb4..2a4f2f3f6fb 100644
          : 0;
      m_hover_expand_progress = expanded && duration == 0 ? 1.0 : 0.0;
  
-@@ -734,7 +736,7 @@ void BookmarksBarContainer::set_hover_expanded(bool expanded)
+@@ -1619,7 +1621,7 @@ void BookmarksBarContainer::set_hover_expanded(bool expanded)
  
  void BookmarksBarContainer::update_geometry()
  {
 -    auto show_bookmarks_bar = Application::settings().appearance().show_bookmarks_bar;
 +    auto show_bookmarks_bar = m_profile.settings().appearance().show_bookmarks_bar;
      auto on_hover = show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover;
-     auto visible = !window()->isFullScreen()
+     auto visible = !m_suppressed && !window()->isFullScreen()
          && (show_bookmarks_bar == WebView::ShowBookmarksBar::Always

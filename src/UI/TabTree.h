@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Modo {
@@ -82,6 +83,22 @@ public:
         for (auto current = parent(tab); current != T {}; current = parent(current))
             changed |= m_collapsed.erase(current) != 0;
         return changed;
+    }
+
+    void replace(T old_tab, T new_tab)
+    {
+        set_parent(new_tab, parent(old_tab));
+        for (auto& entry : m_parents) {
+            if (entry.second == old_tab)
+                entry.second = new_tab;
+        }
+        if (auto children = m_child_counts.extract(old_tab); !children.empty()) {
+            children.key() = new_tab;
+            m_child_counts.insert(std::move(children));
+        }
+        if (m_collapsed.erase(old_tab))
+            m_collapsed.insert(new_tab);
+        set_parent(old_tab, T {});
     }
 
     void remove(T tab)

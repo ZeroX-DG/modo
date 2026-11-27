@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/WebContentView.cpp b/ladybird/UI/Qt/WebContentView.cpp
-index e0c8dae0bfb..32e281af4b7 100644
+index eb28076b8ad..47c118c2bdc 100644
 --- a/ladybird/UI/Qt/WebContentView.cpp
 +++ b/ladybird/UI/Qt/WebContentView.cpp
 @@ -100,9 +100,9 @@ namespace Ladybird {
@@ -41,7 +41,15 @@ index e0c8dae0bfb..32e281af4b7 100644
                                    .is_tab = initial_state.is_tab,
                                })
  {
-@@ -2046,10 +2046,10 @@ void WebContentView::hideEvent(QHideEvent* event)
+@@ -308,6 +308,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
+ #endif
+ 
+     on_ready_to_paint = [this]() {
++        emit frame_presented();
+         if (m_screenshot_selection_overlay)
+             m_screenshot_selection_overlay->page_did_paint();
+ 
+@@ -2128,10 +2129,10 @@ void WebContentView::hideEvent(QHideEvent* event)
  #endif
  }
  
@@ -54,7 +62,7 @@ index e0c8dae0bfb..32e281af4b7 100644
  
      auto theme_file = mode == WebContentView::PaletteMode::Dark || dark ? "Dark"sv : "Default"sv;
      auto theme_ini = MUST(Core::Resource::load_from_uri(MUST(String::formatted("resource://themes/{}.ini", theme_file))));
-@@ -2130,11 +2130,11 @@ static Core::AnonymousBuffer make_system_theme_from_qt_palette(QWidget& widget,
+@@ -2208,11 +2209,11 @@ static Core::AnonymousBuffer make_system_theme_from_qt_palette(QWidget& widget,
  
  void WebContentView::update_palette(PaletteMode mode)
  {

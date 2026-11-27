@@ -1,0 +1,34 @@
+diff --git a/ladybird/UI/Qt/WebContentViewLinux.cpp b/ladybird/UI/Qt/WebContentViewLinux.cpp
+index 7ae553b6e46..44abd4fb2c0 100644
+--- a/ladybird/UI/Qt/WebContentViewLinux.cpp
++++ b/ladybird/UI/Qt/WebContentViewLinux.cpp
+@@ -1331,7 +1331,7 @@ bool WebContentView::create_page_surface()
+         if (!index.has_value())
+             return;
+         auto store = m_backing_stores_waiting_for_release.take(*index);
+-        release_backing_store_to_page(store.page_id, store.bitmap_id);
++        RemoteView::release_backing_store(store.page_id, store.bitmap_id);
+     };
+     m_page_surface->on_ready_to_present = [this] {
+         schedule_vulkan_window_update();
+@@ -1509,7 +1509,10 @@ void WebContentView::destroy_page_surface()
+         }
+         if (held.bitmap_id < 0)
+             return {};
+-        auto release = make_ref_counted<BackingStoreRelease>([page_id = held.page_id, bitmap_id = held.bitmap_id] { release_backing_store_to_page(page_id, bitmap_id); });
++        auto release = make_ref_counted<BackingStoreRelease>([connection = RefPtr { profile_context().hub_connection() }, page_id = held.page_id, bitmap_id = held.bitmap_id] {
++            if (connection && connection->is_open())
++                release_backing_store_to_page(*connection, page_id, bitmap_id);
++        });
+         if (view_finished_reading)
+             release->view_finished_reading();
+         else
+@@ -1520,7 +1523,7 @@ void WebContentView::destroy_page_surface()
+     m_page_surface_rect = {};
+     // NB: Unheld stores do not need to wait for a Wayland release. Held stores moved their acknowledgements above.
+     for (auto& store : exchange(m_backing_stores_waiting_for_release, {}))
+-        release_backing_store_to_page(store.page_id, store.bitmap_id);
++        RemoteView::release_backing_store(store.page_id, store.bitmap_id);
+     release_retired_backing_stores_no_longer_painted();
+ }
+ 

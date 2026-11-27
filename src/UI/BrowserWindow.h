@@ -10,6 +10,7 @@
 #include <UI/ProfileContext.h>
 #include <UI/ProfileWindow.h>
 
+#include <AK/Array.h>
 #include <AK/Optional.h>
 #include <AK/kmalloc.h>
 #include <LibURL/URL.h>
@@ -20,6 +21,7 @@
 #include <LibWebView/Settings.h>
 #include <UI/Qt/FullscreenDebounce.h>
 #include <UI/Qt/MacWindow.h>
+#include <UI/Qt/PageCard.h>
 #include <UI/Qt/SessionStore.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WindowCloseCoordinator.h>
@@ -37,6 +39,8 @@ class QWidget;
 class QWindow;
 
 namespace Ladybird {
+
+class MenuZoomRow;
 
 class Tab;
 class TabBarButton;
@@ -209,6 +213,7 @@ public:
     BookmarksBar& bookmarks_bar() const { return m_tabs_container->bookmarks_bar(); }
     // Closes a tab that isn't worth reopening, such as an empty tab that other tabs took the place of.
     void close_tab_without_keeping_it(int index);
+    void discard_tab(Tab&);
 
     // Pinned tabs always fill the start of the strip: indices [0, pinned_tab_count()).
     int pinned_tab_count() const;
@@ -225,6 +230,15 @@ public:
     // Opens a window's restored tabs, keeping the session rows the store re-adopted for them.
     void restore_tabs(Vector<RestoredSessionTab> const&, i64 active_tab_index);
     Tab* current_tab() const { return m_current_tab; }
+
+    enum class PageCardSlot : u8 {
+        RestoreSession,
+        Update,
+        RebuildNeeded,
+    };
+    void show_page_card(PageCardSlot, QString const& title, QString const& text, Vector<PageCard::Button>);
+    void reposition_page_cards();
+
     Tab* activate_tab_with_url(URL::URL const&, URL::ExcludeFragment);
     // Asks every tab's page if the window may close, without closing it, and reports the answer. Once the pages agree,
     // a close() goes straight through.
@@ -240,10 +254,10 @@ public:
     void report_activation_to_session_store();
     void cancel_window_close_preflight();
     void on_tab_load_start(Tab&);
-    void on_tab_navigated_by_user(Tab&);
     FullscreenMode& fullscreen_mode();
 
     bool has_chrome_in_titlebar() const;
+    void window_control_buttons_changed();
 
     void show_window_context_menu(QPoint global_position);
 
@@ -282,6 +296,9 @@ public:
     void on_devtools_disabled();
 
     void set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height);
+    // Returns the rect made no larger than the bounds, and moved to be inside them.
+    static QRect rect_fitted_into(QRect, QRect const& bounds);
+    void place_popup_window(Web::HTML::WebViewHints const&, QScreen const& opener_screen);
 
 public slots:
     void tab_title_changed(int index, QString const&);
@@ -293,7 +310,6 @@ public slots:
     bool definitely_close_tab(int index);
     void move_tab(int old_index, int new_index);
     void request_to_close_tab(int index);
-    void request_to_close_current_tab();
     void open_next_tab();
     void open_previous_tab();
     void show_all_tabs();
@@ -369,7 +385,8 @@ private:
 
     TabWidget* m_tabs_container { nullptr };
     Tab* m_current_tab { nullptr };
-    Vector<QPointer<Tab>> m_background_tabs_from_current_tab;
+    Array<QPointer<PageCard>, 3> m_page_cards;
+    QPointer<WebContentView> m_page_cards_view;
     DevToolsBanner* m_devtools_banner { nullptr };
 
     QWidget* m_menu_bar_window_controls { nullptr };
@@ -388,6 +405,7 @@ private:
     size_t m_acknowledged_failed_download_count { 0 };
     Optional<i64> m_window_close_active_tab_index;
     bool m_window_was_fullscreen_before_page { false };
+    bool m_window_was_maximized_before_page { false };
     QPointer<Tab> m_window_close_original_active_tab;
     QPointer<Tab> m_window_close_current_preflight_tab;
     Vector<QPointer<Tab>> m_window_close_approved_tabs;
@@ -405,9 +423,6 @@ private:
     u64 m_last_left_press_timestamp { 0 };
     u64 m_last_double_click_timestamp { 0 };
     bool m_double_click_started_elsewhere { false };
-#if defined(AK_OS_MACOS)
-    Optional<AppKitWindowChromeSnapshots> m_window_chrome_snapshots;
-#endif
 };
 
 }

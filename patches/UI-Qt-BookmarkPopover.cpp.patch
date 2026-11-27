@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/BookmarkPopover.cpp b/ladybird/UI/Qt/BookmarkPopover.cpp
-index 1c79361c6ef..eb26e653d49 100644
+index 71bbcce865d..510ea262218 100644
 --- a/ladybird/UI/Qt/BookmarkPopover.cpp
 +++ b/ladybird/UI/Qt/BookmarkPopover.cpp
 @@ -58,8 +58,9 @@ static size_t item_count_in_folder(ReadonlySpan<BookmarkItem> items, Optional<St
@@ -31,7 +31,7 @@ index 1c79361c6ef..eb26e653d49 100644
      auto item = store.find_item_by_id(m_bookmark_id);
      if (!item.has_value() || !item->is_bookmark())
          return;
-@@ -164,7 +165,7 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
+@@ -167,7 +168,7 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
  
  void BookmarkPopover::save()
  {

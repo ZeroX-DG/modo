@@ -1,22 +1,22 @@
 diff --git a/ladybird/Libraries/LibWebView/BrowserProcess.cpp b/ladybird/Libraries/LibWebView/BrowserProcess.cpp
-index 5455667152d..0c91c9e9cd4 100644
+index 36fc8ca0bbf..34e697e63fb 100644
 --- a/ladybird/Libraries/LibWebView/BrowserProcess.cpp
 +++ b/ladybird/Libraries/LibWebView/BrowserProcess.cpp
-@@ -42,7 +42,7 @@ private:
-     explicit UIProcessClient(NonnullOwnPtr<IPC::Transport>);
- };
+@@ -229,7 +229,7 @@ static Optional<pid_t> read_pid_file(StringView pid_path)
+     return StringView { contents.value() }.to_number<pid_t>();
+ }
  
--ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, [[maybe_unused]] StringView profile_identity)
-+ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, [[maybe_unused]] StringView profile_identity, bool forward_to_existing)
+-ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, [[maybe_unused]] StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before)
++ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, [[maybe_unused]] StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before, bool forward_to_existing)
  {
      static constexpr auto process_name = "Ladybird"sv;
  
-@@ -60,6 +60,8 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
-     auto [socket_path, pid_path] = TRY(Process::paths_for_process(process_name, runtime_directory));
- 
-     if (auto pid = TRY(Process::get_process_pid(process_name, pid_path)); pid.has_value()) {
+@@ -275,6 +275,8 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
+             TRY(wait_for_startup_lock());
+             continue;
+         }
 +        if (!forward_to_existing)
 +            return Error::from_string_literal("This profile is already running in another browser process");
- #if defined(AK_OS_MACOS)
-         TRY(connect_as_client(*pid, raw_urls, new_window, profile_identity));
- #else
+         if (round == maximum_rounds)
+             return Error::from_string_literal("Unable to take over the profile from a browser that is gone");
+ 

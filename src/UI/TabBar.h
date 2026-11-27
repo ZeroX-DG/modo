@@ -11,12 +11,14 @@
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/Optional.h>
+#include <AK/ScopeGuard.h>
 #include <AK/TypeCasts.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Settings.h>
 #include <UI/Qt/BookmarksBar.h>
+#include <UI/Qt/NotificationBar.h>
 #include <UI/Qt/PlainText.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WindowToolbar.h>
@@ -58,8 +60,8 @@ namespace Ladybird
     class AllTabsPopover;
     class LadybirdButton;
     class ProfileSwitcher;
-    class SandboxOffBar;
 
+    class TabBarButton;
     class TabMicrophoneIndicator;
     class TabPreviewPopup;
     class TabWidget;
@@ -102,6 +104,11 @@ namespace Ladybird
         void set_pinned_tabs_in_rows(bool);
         void set_vertical_tabs_position(WebView::VerticalTabsPosition);
         void refresh_tab_layout();
+        void did_replace_tab(Tab const&, Tab&);
+        TabBarButton* tab_close_button(int index) const;
+        void set_tab_close_button(int index, TabBarButton*);
+        TabBarButton* tab_audio_button(int index) const;
+        void set_tab_audio_button(int index, TabBarButton*);
         void ensure_tab_visible(int index);
         // After a tab is closed with a click, the tabs keep their width until the pointer leaves the tab bar, so the next
         // close button lands under the pointer.
@@ -196,7 +203,7 @@ namespace Ladybird
         void schedule_tab_preview(int index);
         void show_tab_preview();
         void hide_tab_preview();
-        void stop_following_previewed_tab_frames();
+        void update_tab_preview_thumbnail();
         QPoint tab_preview_position_for(int index, QSize const &popup_size) const;
 
         // Where the pinned tabs sit in vertical tabs: a grid of tiles when expanded, one icon column when collapsed, and a
@@ -308,7 +315,8 @@ namespace Ladybird
         int m_tab_preview_index{-1};
         QPointer<Tab> m_previewed_tab;
         QMetaObject::Connection m_tab_preview_paint_connection;
-        QMetaObject::Connection m_tab_preview_change_connection;
+        u64 m_tab_preview_generation { 0 };
+        bool m_tab_preview_snapshot_pending { false };
     };
 
     class TabWidget final : public QWidget
@@ -328,6 +336,17 @@ namespace Ladybird
 
         void add_tab(Tab *widget, QString const &label);
         void insert_tab(int index, Tab *widget, QString const &label, Tab *parent_tab = nullptr);
+        Tab* replace_tab(int index, Tab*);
+        ScopeGuard<Function<void()>> defer_tab_updates();
+        bool tab_updates_deferred() const { return m_tab_updates_deferred; }
+        enum class NotificationBarSlot : u8 {
+            SandboxOff,
+            CpuPainting,
+        };
+        void show_notification_bar(NotificationBarSlot, QString const&, Vector<NotificationBar::Button> = {}, Function<void()> on_close = {});
+        void hide_notification_bar(NotificationBarSlot);
+        void update_cpu_painting_bar();
+        void window_control_buttons_changed();
         void remove_tab(int index);
         Tab *take_tab(int index);
 
@@ -480,7 +499,9 @@ namespace Ladybird
         ProfileContext& m_profile;
         WindowToolbar *m_toolbar{nullptr};
         BookmarksBarContainer *m_bookmarks_bar{nullptr};
-        SandboxOffBar *m_sandbox_off_bar{nullptr};
+        QWidget* m_notification_bar_column { nullptr };
+        QBoxLayout* m_notification_bar_column_layout { nullptr };
+        NotificationBar* m_notification_bars[2] {};
         QWidget *m_page_column{nullptr};
         QWidget *m_toolbar_placeholder{nullptr};
         bool m_toolbar_follows_page_column{false};
@@ -499,6 +520,7 @@ namespace Ladybird
         QBoxLayout *m_vertical_tab_bar_column_layout{nullptr};
         QBoxLayout *m_vertical_tabs_content_layout{nullptr};
         QSpacerItem *m_vertical_tabs_header_spacer{nullptr};
+        bool m_tab_updates_deferred { false };
         bool m_tab_bar_visible{true};
         bool m_window_controls_visible{true};
         bool m_vertical_tabs_enabled{false};

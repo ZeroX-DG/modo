@@ -29,7 +29,7 @@
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
-#include <UI/Qt/SandboxOffBar.h>
+#include <UI/Qt/NotificationBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
@@ -566,7 +566,7 @@ namespace Ladybird
             {
                 auto text_rect = contents_rect.adjusted(TAB_ICON_SIZE + TAB_CONTENT_HORIZONTAL_INSET, 0, 0, 0);
                 auto is_inactive = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive;
-                painter.setPen(is_inactive ? Theme::chrome(*this).muted : Theme::chrome(*this).row_title);
+                painter.setPen(is_inactive ? Theme::chrome(*this).muted : Theme::chrome(*this).text);
                 painter.drawText(text_rect, Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideRight, text_rect.width()));
             }
         }
@@ -1215,7 +1215,7 @@ QLabel#LadybirdTabPreviewURL {{
             return ToolTipContent{.text = m_tab_widget->tab_tree_collapsed(tab) ? QString("Expand child tabs") : QString("Collapse child tabs"), .rect = tree_disclosure_rect(hovered_tab)};
 
         // A tab that shows a preview doesn't need a tooltip as well.
-        if (tab && hovered_tab != currentIndex() && (!tab->is_loaded() || tab->view().tab_preview_pixmap({TAB_PREVIEW_THUMBNAIL_WIDTH, TAB_PREVIEW_THUMBNAIL_HEIGHT}).has_value()))
+        if (tab && hovered_tab != currentIndex())
             return ToolTipContent{};
 
         // The selected tab shows no preview, so a title too long for it shows in full, with the site, in a tooltip.
@@ -1579,9 +1579,7 @@ QLabel#LadybirdTabPreviewURL {{
             auto title = tabText(index);
             // In an inactive window, the tabs' titles drop to the muted color.
             auto is_inactive = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive;
-            auto unselected_text_color = is_inactive ? Theme::chrome(*this).muted : (is_vertical ? Theme::chrome(*this).row_title : Theme::chrome(*this).tab_title);
-            auto selected_text_color = is_inactive ? Theme::chrome(*this).muted : Theme::chrome(*this).text;
-            auto tab_text_color = ChromeStyle::mix(unselected_text_color, selected_text_color, selection);
+            auto tab_text_color = is_inactive ? Theme::chrome(*this).muted : Theme::chrome(*this).text;
 
             // NB: A title keeps its weight whether its tab is selected or not, so nothing reflows as only its color
             //     cross-fades.
@@ -2408,6 +2406,53 @@ QLabel#LadybirdTabPreviewURL {{
         return {start->left + ((settled.left - start->left) * p), start->right + ((settled.right - start->right) * p)};
     }
 
+    void TabBar::did_replace_tab(Tab const& old_tab, Tab& new_tab)
+    {
+        if (m_previewed_tab == &old_tab)
+            hide_tab_preview();
+        for (auto* tab : { &m_previously_selected_tab, &m_pressed_tab }) {
+            if (*tab == &old_tab)
+                *tab = &new_tab;
+        }
+
+        // The tab that stands in for the old one is where the old one was, so the next change of the strip doesn't animate
+        // it as a new tab.
+        auto move_entry = [&](auto& map) {
+            if (auto value = map.take(&old_tab); value.has_value())
+                map.set(&new_tab, value.release_value());
+        };
+        move_entry(m_settled_tab_rects);
+        move_entry(m_settled_tab_end_rooms);
+        move_entry(m_layout_animation_start_rects);
+        move_entry(m_layout_animation_start_end_rooms);
+    }
+
+    TabBarButton* TabBar::tab_close_button(int index) const
+    {
+        return as_if<TabBarButton>(tabButton(index, QTabBar::RightSide));
+    }
+
+    void TabBar::set_tab_close_button(int index, TabBarButton* button)
+    {
+        auto* old_button = tab_close_button(index);
+        setTabButton(index, QTabBar::RightSide, button);
+        if (old_button && old_button != button)
+            old_button->deleteLater();
+    }
+
+    TabBarButton* TabBar::tab_audio_button(int index) const
+    {
+        return as_if<TabBarButton>(tabButton(index, QTabBar::LeftSide));
+    }
+
+    void TabBar::set_tab_audio_button(int index, TabBarButton* button)
+    {
+        auto* old_button = tab_audio_button(index);
+        setTabButton(index, QTabBar::LeftSide, button);
+        if (old_button && old_button != button)
+            old_button->deleteLater();
+    }
+
     void TabBar::prepare_for_tab_removal(int index)
     {
         m_closing_tab.clear();
@@ -2931,53 +2976,53 @@ QLabel#LadybirdTabPreviewURL {{
             return;
         }
 
-        // A tab that hasn't loaded has no page to show, so its preview is its title and URL.
-        if (!tab->is_loaded())
-        {
-            m_tab_preview_popup->set_preview(palette(), tab->title(), qstring_from_ak_string(tab->url().serialize()), {});
-            m_tab_preview_popup->move(tab_preview_position_for(index, m_tab_preview_popup->sizeHint()));
-            m_tab_preview_popup->show();
-            m_tab_preview_popup->raise();
-            m_tab_preview_pointer_timer->start();
-            return;
-        }
-
-        if (m_previewed_tab != tab)
-        {
-            stop_following_previewed_tab_frames();
-            m_previewed_tab = tab;
-            m_tab_preview_paint_connection = connect(&tab->view(), &WebContentView::ready_to_paint, this, &TabBar::show_tab_preview);
-            m_tab_preview_change_connection = connect(&tab->view(), &WebContentView::tab_preview_changed, this, &TabBar::show_tab_preview);
-            tab->view().add_frame_notification_interest();
-            // NB: Background tabs may never have painted. Allow rendering while their preview is requested,
-            //     without selecting the tab or showing its widget.
-            tab->view().set_system_visibility_state(Web::HTML::VisibilityState::Visible);
-        }
-
-        auto thumbnail = tab->view().tab_preview_pixmap({TAB_PREVIEW_THUMBNAIL_WIDTH, TAB_PREVIEW_THUMBNAIL_HEIGHT});
-        if (!thumbnail.has_value())
+        if (m_previewed_tab == tab && m_tab_preview_popup->isVisible())
             return;
 
-        m_tab_preview_popup->set_preview(palette(), tab->title(), qstring_from_ak_string(tab->view().url().serialize()), *thumbnail);
+        m_tab_preview_popup->set_preview(palette(), tab->title(), qstring_from_ak_string(tab->url().serialize()), {});
         m_tab_preview_popup->move(tab_preview_position_for(index, m_tab_preview_popup->sizeHint()));
         m_tab_preview_popup->show();
         m_tab_preview_popup->raise();
         m_tab_preview_pointer_timer->start();
+
+        if (!tab->is_loaded())
+            return;
+
+        m_previewed_tab = tab;
+        m_tab_preview_paint_connection = connect(&tab->view(), &WebContentView::frame_presented, this, &TabBar::update_tab_preview_thumbnail);
+        tab->view().add_frame_notification_interest();
+        tab->view().set_system_visibility_state(Web::HTML::VisibilityState::Visible);
+        update_tab_preview_thumbnail();
     }
 
-    void TabBar::stop_following_previewed_tab_frames()
+    void TabBar::update_tab_preview_thumbnail()
     {
-        disconnect(m_tab_preview_paint_connection);
-        disconnect(m_tab_preview_change_connection);
-        if (m_previewed_tab)
-            m_previewed_tab->view().remove_frame_notification_interest();
+        if (!m_previewed_tab || m_tab_preview_snapshot_pending)
+            return;
+        m_tab_preview_snapshot_pending = true;
+        m_previewed_tab->view().take_visible_snapshot([self = QPointer { this }, generation = m_tab_preview_generation](QImage image) {
+            if (!self || generation != self->m_tab_preview_generation)
+                return;
+            self->m_tab_preview_snapshot_pending = false;
+            auto* tab = self->m_previewed_tab.data();
+            if (image.isNull() || !tab)
+                return;
+
+            auto thumbnail = QPixmap::fromImage(image.scaled(TAB_PREVIEW_THUMBNAIL_WIDTH, TAB_PREVIEW_THUMBNAIL_HEIGHT, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            self->m_tab_preview_popup->set_preview(self->palette(), tab->title(), qstring_from_ak_string(tab->url().serialize()), thumbnail);
+            self->m_tab_preview_popup->move(self->tab_preview_position_for(self->m_tab_preview_index, self->m_tab_preview_popup->sizeHint()));
+            disconnect(self->m_tab_preview_paint_connection);
+        });
     }
 
     void TabBar::hide_tab_preview()
     {
-        stop_following_previewed_tab_frames();
+        ++m_tab_preview_generation;
+        m_tab_preview_snapshot_pending = false;
+        disconnect(m_tab_preview_paint_connection);
         if (m_previewed_tab)
         {
+            m_previewed_tab->view().remove_frame_notification_interest();
             m_previewed_tab->view().set_system_visibility_state(m_previewed_tab->view().isVisible() ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
             m_previewed_tab = nullptr;
         }
@@ -3662,8 +3707,13 @@ QLabel#LadybirdTabPreviewURL {{
         m_page_column_layout->setContentsMargins(0, 0, 0, 0);
         m_bookmarks_bar = new BookmarksBarContainer(*m_toolbar, *m_stacked_widget, m_page_column);
         m_bookmarks_bar->bar().installEventFilter(this);
+        m_notification_bar_column = new QWidget(m_page_column);
+        m_notification_bar_column_layout = new QVBoxLayout(m_notification_bar_column);
+        m_notification_bar_column_layout->setContentsMargins(0, 0, 0, 0);
+        m_notification_bar_column_layout->setSpacing(0);
         if (Application::browser_options().disable_sandbox == WebView::DisableSandbox::Yes)
-            m_sandbox_off_bar = new SandboxOffBar(m_page_column);
+            show_notification_bar(NotificationBarSlot::SandboxOff, "The browser sandbox is disabled.");
+        update_cpu_painting_bar();
 
         m_new_tab_button = new NewTabButton(*m_tab_bar, this);
         m_new_tab_button->setObjectName("LadybirdNewTabButton");
@@ -4066,6 +4116,8 @@ QLabel#LadybirdTabPreviewURL {{
         m_stacked_widget->insertWidget(index, widget);
         m_tab_bar->insertTab(index, label);
         refresh_tab_tree(true);
+        if (m_tab_updates_deferred)
+            return;
         place_toolbar_over_page_column();
 
         update_tab_layout();
@@ -4073,6 +4125,112 @@ QLabel#LadybirdTabPreviewURL {{
 
         // A tab moved here from another window can already be loading.
         m_tab_bar->update_loading_ring_animation();
+    }
+
+    ScopeGuard<Function<void()>> TabWidget::defer_tab_updates()
+    {
+        VERIFY(!m_tab_updates_deferred);
+        m_tab_updates_deferred = true;
+        auto layout_was_enabled = m_stacked_widget->layout()->isEnabled();
+        m_stacked_widget->layout()->setEnabled(false);
+        return ScopeGuard<Function<void()>> { [this, layout_was_enabled] {
+            m_stacked_widget->layout()->setEnabled(layout_was_enabled);
+            m_tab_updates_deferred = false;
+            update_tab_button_visibility();
+            update_tab_layout();
+            place_toolbar_over_page_column();
+            m_tab_bar->update_microphone_indicators();
+            m_tab_bar->update_loading_ring_animation();
+        } };
+    }
+
+    Tab* TabWidget::replace_tab(int index, Tab* widget)
+    {
+        auto* old_widget = as_if<Tab>(m_stacked_widget->widget(index));
+        if (!old_widget)
+            return nullptr;
+
+        update_all_tabs_entries_soon();
+
+        m_stacked_widget->removeWidget(old_widget);
+        if (old_widget->is_loaded())
+            old_widget->view().removeEventFilter(this);
+        disconnect(old_widget, &Tab::loaded, this, nullptr);
+        m_toolbar->release_location_edit(*old_widget);
+
+        if (widget->is_loaded()) {
+            widget->view().installEventFilter(this);
+        } else {
+            auto did_load = [this, widget] {
+                widget->view().installEventFilter(this);
+            };
+            connect(widget, &Tab::loaded, this, did_load, Qt::SingleShotConnection);
+        }
+        m_stacked_widget->insertWidget(index, widget);
+        if (m_tab_bar->currentIndex() >= 0)
+            m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
+        m_tab_tree.replace(old_widget, widget);
+        m_tab_bar->did_replace_tab(*old_widget, *widget);
+        refresh_tab_tree();
+
+        m_tab_bar->update();
+        m_tab_bar->update_loading_ring_animation();
+        return old_widget;
+    }
+
+    void TabWidget::show_notification_bar(NotificationBarSlot slot, QString const& message, Vector<NotificationBar::Button> buttons, Function<void()> on_close)
+    {
+        hide_notification_bar(slot);
+
+        int index = 0;
+        for (size_t i = 0; i < to_underlying(slot); ++i) {
+            if (m_notification_bars[i])
+                ++index;
+        }
+
+        auto* bar = new NotificationBar(*m_notification_bar_column, message, AK::move(buttons), AK::move(on_close));
+        m_notification_bar_column_layout->insertWidget(index, bar);
+        m_notification_bars[to_underlying(slot)] = bar;
+    }
+
+    void TabWidget::hide_notification_bar(NotificationBarSlot slot)
+    {
+        auto*& bar = m_notification_bars[to_underlying(slot)];
+        if (!bar)
+            return;
+
+        m_notification_bar_column_layout->removeWidget(bar);
+        bar->hide();
+        bar->deleteLater();
+        bar = nullptr;
+    }
+
+    void TabWidget::update_cpu_painting_bar()
+    {
+        if (!Application::the().shows_cpu_painting_bar(m_profile)) {
+            hide_notification_bar(NotificationBarSlot::CpuPainting);
+            return;
+        }
+        if (m_notification_bars[to_underlying(NotificationBarSlot::CpuPainting)])
+            return;
+
+        Vector<NotificationBar::Button> buttons;
+        buttons.append({ "Report a bug", [this] {
+                            auto* browser_window = browser_window_for_widget(this);
+                            if (!browser_window)
+                                return;
+                            browser_window->new_tab_from_url(Application::the().new_bug_report_url(m_profile), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+                        } });
+        show_notification_bar(NotificationBarSlot::CpuPainting, "Pages are painted on the CPU, which can be slow.", AK::move(buttons), [this] {
+            Application::the().dismiss_cpu_painting_bar(m_profile);
+        });
+    }
+
+    void TabWidget::window_control_buttons_changed()
+    {
+        // The open sidebar may have widened to fit the earlier window controls.
+        m_vertical_tabs_expanded_width = m_profile.settings().tab_settings().vertical_tabs_expanded_width.value_or(VERTICAL_TABS_DEFAULT_EXPANDED_WIDTH);
+        rebuild_layout();
     }
 
     void TabWidget::remove_tab(int index)
@@ -4748,6 +4906,7 @@ QLabel#LadybirdTabPreviewURL {{
 
     void TabWidget::update_toolbar_window_controls_visibility()
     {
+        m_toolbar->set_arrangement(ToolbarArrangement::Row, use_native_macos_window_controls() || window_controls_on_left());
         m_toolbar->set_window_controls_visible(should_show_window_controls_in_tab_toolbar());
     }
 
@@ -5058,7 +5217,7 @@ QLabel#LadybirdTabPreviewURL {{
                 if (unit.was_window)
                     title = unit.tab_count == 1 ? QStringLiteral("Window with 1 tab") : qformatted("Window with {} tabs", unit.tab_count);
                 closed_entries.append({
-                    .icon = entry.has_value() && entry->favicon_png.has_value() ? icon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon{},
+                    .icon = entry.has_value() && entry->favicon_png.has_value() ? favicon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon{},
                     .title = AK::move(title),
                     .detail = time_since_closed(now - unit.closed_at),
                     .is_current = false,
@@ -5220,8 +5379,7 @@ QLabel#LadybirdTabPreviewURL {{
     // The bookmarks bar heads the page, unless it only shows over the page while the pointer is near the toolbar.
     void TabWidget::add_page_to_page_column()
     {
-        if (m_sandbox_off_bar)
-            m_page_column_layout->addWidget(m_sandbox_off_bar);
+        m_page_column_layout->addWidget(m_notification_bar_column);
         if (!m_bookmarks_bar->shows_over_page())
             m_page_column_layout->addWidget(m_bookmarks_bar);
         m_page_column_layout->addWidget(m_stacked_widget, 1);

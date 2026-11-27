@@ -1,5 +1,5 @@
 diff --git a/ladybird/Tests/UI/Qt/CMakeLists.txt b/ladybird/Tests/UI/Qt/CMakeLists.txt
-index 0bfb6313da2..5ea2c55f359 100644
+index 7b40ad62bce..a6768bd71bf 100644
 --- a/ladybird/Tests/UI/Qt/CMakeLists.txt
 +++ b/ladybird/Tests/UI/Qt/CMakeLists.txt
 @@ -27,6 +27,8 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
@@ -10,10 +10,10 @@ index 0bfb6313da2..5ea2c55f359 100644
 +    "${LADYBIRD_SOURCE_DIR}/../tests/ProfileRouting.cpp"
      TestBackingStoreRelease.cpp
      TestChromeIcons.cpp
-     TestDownloadPresentation.cpp
-@@ -92,3 +94,12 @@ if (APPLE)
-             ARGS $<TARGET_FILE:TestNativeTextEditingBindings> ${mode})
-     endforeach()
+     TestClipboardItem.cpp
+@@ -115,3 +117,12 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
+     set_property(TARGET TestUIQt TestEventLoopImplementation TestFullscreenDebounce
+         APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")
  endif()
 +
 +# This integration test needs a native desktop and real Hub processes. Invoke explicitly with

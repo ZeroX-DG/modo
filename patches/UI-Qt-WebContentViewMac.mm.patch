@@ -1,5 +1,5 @@
 diff --git a/ladybird/UI/Qt/WebContentViewMac.mm b/ladybird/UI/Qt/WebContentViewMac.mm
-index 50169487592..bcad8884a25 100644
+index 52e16971917..93a42bcc1b7 100644
 --- a/ladybird/UI/Qt/WebContentViewMac.mm
 +++ b/ladybird/UI/Qt/WebContentViewMac.mm
 @@ -128,7 +128,7 @@ void WebContentView::await_resized_frame_before_commit(u64 token)
