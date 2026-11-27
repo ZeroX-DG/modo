@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 04:02:28 +1300
+Subject: [PATCH] Remove feedback button from the toolbar
+
+---
+ Libraries/LibWebView/WebUI/SettingsUI.cpp | 3 +--
+ UI/Qt/FeedbackPopover.h                   | 4 +---
+ 2 files changed, 2 insertions(+), 5 deletions(-)
+
+diff --git a/Libraries/LibWebView/WebUI/SettingsUI.cpp b/Libraries/LibWebView/WebUI/SettingsUI.cpp
+index 89ca0c4555d..295fc20a7bd 100644
+--- a/Libraries/LibWebView/WebUI/SettingsUI.cpp
++++ b/Libraries/LibWebView/WebUI/SettingsUI.cpp
+@@ -7,7 +7,6 @@
+ #include <AK/JsonArray.h>
+ #include <AK/Platform.h>
+ #include <AK/Utf16String.h>
+-#include <LibCore/BrowserVersion.h>
+ #include <LibCore/EventLoop.h>
+ #include <LibCore/GeolocationProvider.h>
+ #include <LibCore/Promise.h>
+@@ -51,7 +50,7 @@ static bool should_show_config_variable(ConfigVariableID id)
+     if (id == ConfigVariableID::ShowTabPerformanceMonitor)
+         return false;
+     if (id == ConfigVariableID::ShowFeedbackButton)
+-        return !BROWSER_IS_FINAL_RELEASE;
++        return false;
+     if (id == ConfigVariableID::UseClientSideWindowDecorations)
+         return Application::the().supports_client_side_window_decorations();
+     if (id == ConfigVariableID::VerticalTabsHoverExpandDelay || id == ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)
+diff --git a/UI/Qt/FeedbackPopover.h b/UI/Qt/FeedbackPopover.h
+index 8d616881f01..f0d9c2a5639 100644
+--- a/UI/Qt/FeedbackPopover.h
++++ b/UI/Qt/FeedbackPopover.h
+@@ -8,7 +8,6 @@
+ 
+ #include <AK/Function.h>
+ #include <AK/kmalloc.h>
+-#include <LibCore/BrowserVersion.h>
+ #include <UI/Qt/Popover.h>
+ 
+ class QFrame;
+@@ -17,8 +16,7 @@ class QPushButton;
+ 
+ namespace Ladybird {
+ 
+-// Builds that are still being tested ask for feedback from the toolbar. A final release does not.
+-static constexpr bool has_feedback_button = !BROWSER_IS_FINAL_RELEASE;
++static constexpr bool has_feedback_button = false;
+ 
+ class FeedbackPopover final : public Popover {
+ public:
