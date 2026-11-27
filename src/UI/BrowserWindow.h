@@ -9,6 +9,7 @@
 
 #include <UI/ProfileContext.h>
 #include <UI/ProfileWindow.h>
+#include <UI/SpaceId.h>
 
 #include <AK/Array.h>
 #include <AK/Optional.h>
@@ -160,11 +161,12 @@ public:
         int m_index { 0 };
     };
 
-    BrowserWindow(ProfileContext&, ProfileWindow&, Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {});
+    BrowserWindow(ProfileContext&, ProfileWindow&, SpaceId, Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window = IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, Optional<SessionWindowId> restored_session_window_id = {});
     virtual ~BrowserWindow() override;
 
     ProfileContext& profile_context() const { return m_profile; }
     ProfileWindow& profile_window() const { return m_profile_window; }
+    SpaceId const& space_id() const { return m_space_id; }
     // Frame operations target the one native window; tabs and page callbacks remain bound to this workspace.
     void show() { m_profile_window.activate_workspace(*this); m_profile_window.show(); }
     void showMaximized() { m_profile_window.activate_workspace(*this); m_profile_window.showMaximized(); }
@@ -382,6 +384,7 @@ private:
 
     ProfileContext& m_profile;
     ProfileWindow& m_profile_window;
+    SpaceId const m_space_id;
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
 
     TabWidget* m_tabs_container { nullptr };

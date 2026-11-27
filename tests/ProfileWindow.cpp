@@ -218,7 +218,36 @@ int main(int argc, char** argv)
             check_frame();
             if (auto snapshot = qEnvironmentVariable("MODO_PROFILE_WINDOW_SNAPSHOT"); !snapshot.isEmpty())
                 VERIFY(frame.grab().save(snapshot));
-            outln("PASS: profile circles switch two live profiles in one native window and preserve both workspaces");
+
+            click_profile(*personal, "work");
+            auto& second_work_space = application->new_space(work);
+            VERIFY(frame.active_workspace() == &second_work_space);
+            VERIFY(frame.workspace_count() == 3);
+            VERIFY(second_work_space.space_id() != work.space_id());
+            VERIFY(second_work_space.space_id().profile_identity == work.profile_context().identity());
+            VERIFY(&second_work_space.profile_context() == &work.profile_context());
+            VERIFY(second_work_space.session_window_id().has_value());
+            VERIFY(second_work_space.session_window_id() != work.session_window_id());
+            VERIFY(second_work_space.tab_count() == 1);
+            auto* second_work_tab = second_work_space.current_tab();
+            VERIFY(second_work_tab && second_work_tab != original_tab);
+
+            click_profile(second_work_space, "work");
+            VERIFY(frame.active_workspace() == &work);
+            VERIFY(work.tab_count() == 2);
+            VERIFY(work.current_tab() == original_tab);
+            VERIFY(&work.current_tab()->view() == original_view);
+            VERIFY(frame.switch_space(second_work_space.space_id()));
+            VERIFY(frame.active_workspace() == &second_work_space);
+            VERIFY(second_work_space.current_tab() == second_work_tab);
+            VERIFY(!frame.switch_space(SpaceId::create(work.profile_context().identity())));
+            VERIFY(frame.active_workspace() == &second_work_space);
+
+            click_profile(second_work_space, "personal");
+            VERIFY(frame.active_workspace() == personal);
+            VERIFY(personal->current_tab() == personal_tab);
+            check_frame();
+            outln("PASS: two Work spaces share a profile and preserve their tabs while switching with Personal in one native window");
             if (qEnvironmentVariableIsSet("MODO_PROFILE_WINDOW_SIGNAL_SHUTDOWN"))
                 raise(SIGTERM);
             else

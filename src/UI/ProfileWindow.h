@@ -10,9 +10,9 @@ class QStackedWidget;
 namespace Ladybird {
 
 class BrowserWindow;
-class ProfileContext;
+struct SpaceId;
 
-// One native window, with a persistent browser workspace for every profile opened in it.
+// One native window, with a live browser workspace for each space opened in it.
 class ProfileWindow final : public QMainWindow {
 public:
     explicit ProfileWindow(bool is_private = false);
@@ -22,7 +22,7 @@ public:
     void add_workspace(BrowserWindow&);
     void activate_workspace(BrowserWindow&);
     BrowserWindow* active_workspace() const;
-    BrowserWindow* workspace_for(ProfileContext&) const;
+    bool switch_space(SpaceId const&);
     int workspace_count() const;
     bool is_closing() const { return m_closing; }
     int vertical_tabs_expanded_width() const { return m_vertical_tabs_expanded_width; }
@@ -33,6 +33,7 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
+    BrowserWindow* workspace_for(SpaceId const&) const;
     void check_next_workspace();
     void cancel_close();
 

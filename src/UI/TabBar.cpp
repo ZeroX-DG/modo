@@ -3782,7 +3782,7 @@ QLabel#LadybirdTabPreviewURL {{
             m_all_tabs_dismiss_timer->start();
         m_all_tabs_last_pointer_position = position; });
 
-        m_profile_switcher = new ProfileSwitcher(m_profile, this);
+        m_profile_switcher = new ProfileSwitcher(workspace, this);
         m_profile_switcher->installEventFilter(this);
 
         // The search button stays above New Tab in both sidebar widths.

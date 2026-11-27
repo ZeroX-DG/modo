@@ -2,6 +2,7 @@
 
 #include <LibCore/StandardPaths.h>
 #include <LibWebView/Profile.h>
+#include <UI/BrowserWindow.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrandColors.h>
 #include <UI/Qt/StringUtils.h>
@@ -58,7 +59,7 @@ public:
     virtual QSize sizeHint() const override { return { PROFILE_CIRCLE_SIZE, PROFILE_CIRCLE_SIZE }; }
 
 protected:
-    // The selected circle belongs to this persistent profile workspace.
+    // The selected circle belongs to the active default space.
     virtual void nextCheckState() override { }
 
     virtual void paintEvent(QPaintEvent*) override
@@ -114,9 +115,9 @@ protected:
     }
 };
 
-ProfileSwitcher::ProfileSwitcher(ProfileContext& profile, QWidget* parent)
+ProfileSwitcher::ProfileSwitcher(BrowserWindow& workspace, QWidget* parent)
     : QWidget(parent)
-    , m_profile(profile)
+    , m_workspace(workspace)
 {
     setFixedHeight(36);
     setAccessibleName("Profiles");
@@ -126,7 +127,8 @@ ProfileSwitcher::ProfileSwitcher(ProfileContext& profile, QWidget* parent)
     layout->setSpacing(PROFILE_CIRCLE_SPACING);
     layout->addStretch(1);
 
-    m_compact_profile = new ProfileCircleButton(qstring_from_ak_string(m_profile.identifier()), qstring_from_ak_string(m_profile.identity()), true, this);
+    auto const& profile = m_workspace.profile_context();
+    m_compact_profile = new ProfileCircleButton(qstring_from_ak_string(profile.identifier()), qstring_from_ak_string(profile.identity()), true, this);
     layout->addWidget(m_compact_profile, 0, Qt::AlignVCenter);
 
     m_profiles = new ProfileCircles(this);
@@ -171,7 +173,8 @@ void ProfileSwitcher::refresh()
     data_root = QFileInfo(data_root).dir().absolutePath();
 #endif
     QDir profiles(QDir(data_root).filePath("Ladybird/Profiles"));
-    ProfileEntry current_profile { qstring_from_ak_string(m_profile.identifier()), qstring_from_ak_string(m_profile.identity()) };
+    auto const& context = m_workspace.profile_context();
+    ProfileEntry current_profile { qstring_from_ak_string(context.identifier()), qstring_from_ak_string(context.identity()) };
     QList<ProfileEntry> entries;
     for (auto const& entry : profiles.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         auto name = entry.fileName();
@@ -190,15 +193,12 @@ void ProfileSwitcher::refresh()
         delete item;
     }
     for (auto const& profile : m_profile_entries) {
-        auto current = profile == current_profile;
+        auto current = profile == current_profile && m_workspace.space_id().uuid.isNull();
         auto* button = new ProfileCircleButton(profile.name, profile.identity, current, m_profiles->widget());
         m_profiles_layout->addWidget(button);
         if (!current) {
             connect(button, &QToolButton::clicked, this, [this, profile] {
-                auto* workspace = browser_window_for_widget(this);
-                if (!workspace)
-                    return;
-                auto result = Application::the().switch_profile(*workspace, ak_byte_string_from_qstring(profile.name), ak_byte_string_from_qstring(profile.identity));
+                auto result = Application::the().switch_profile(m_workspace, ak_byte_string_from_qstring(profile.name), ak_byte_string_from_qstring(profile.identity));
                 if (result.is_error())
                     QMessageBox::warning(this, "Unable to switch profile", qformatted("{}", result.error()));
             });

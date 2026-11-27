@@ -53,6 +53,7 @@ QWidget* ProfileWindow::workspace_parent() const { return m_stack; }
 
 void ProfileWindow::add_workspace(BrowserWindow& workspace)
 {
+    VERIFY(!workspace_for(workspace.space_id()));
     m_workspaces.append(&workspace);
     m_stack->addWidget(&workspace);
     QObject::connect(&workspace, &QObject::destroyed, this, [this] {
@@ -74,13 +75,22 @@ BrowserWindow* ProfileWindow::active_workspace() const
     return qobject_cast<BrowserWindow*>(m_stack->currentWidget());
 }
 
-BrowserWindow* ProfileWindow::workspace_for(ProfileContext& context) const
+BrowserWindow* ProfileWindow::workspace_for(SpaceId const& space_id) const
 {
     for (auto const& workspace : m_workspaces) {
-        if (workspace && &workspace->profile_context() == &context)
+        if (workspace && workspace->space_id() == space_id)
             return workspace;
     }
     return nullptr;
+}
+
+bool ProfileWindow::switch_space(SpaceId const& space_id)
+{
+    auto* workspace = workspace_for(space_id);
+    if (!workspace)
+        return false;
+    activate_workspace(*workspace);
+    return true;
 }
 
 int ProfileWindow::workspace_count() const

@@ -336,15 +336,18 @@ static QIcon const& app_icon(WebView::IsPrivate is_private)
     return cached_icon;
 }
 
-BrowserWindow::BrowserWindow(ProfileContext& profile, ProfileWindow& frame, Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id)
+BrowserWindow::BrowserWindow(ProfileContext& profile, ProfileWindow& frame, SpaceId space_id, Vector<URL::URL> const& initial_urls, IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, Optional<SessionWindowId> restored_session_window_id)
     : QMainWindow(frame.workspace_parent(), Qt::Widget)
     , WebView::SettingsObserver(profile.settings())
     , m_profile(profile)
     , m_profile_window(frame)
+    , m_space_id(AK::move(space_id))
     , m_is_private(is_private)
     , m_tabs_container(new TabWidget(*this, is_private))
     , m_is_popup_window(is_popup_window)
 {
+    VERIFY(m_space_id.profile_identity == m_profile.identity());
+
     // QMainWindow adds Qt::Window even with a parent. Workspaces must be embedded widgets in the shared frame.
     QMainWindow::setWindowFlags(Qt::Widget);
 

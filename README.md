@@ -16,7 +16,7 @@ the lifetime of the window; restored sessions start with a flat list.
 
 The sidebar's profile switcher sits at the bottom of the tab bar as a horizontal
 row of colored circles. Hover a circle to see its profile name. The current
-profile has an outer ring; click another circle to open its profile in a separate
+profile has an outer ring; click another circle to switch profiles in the same
 window. Scroll over the row when the circles do not all fit. The collapsed rail
 shows the current profile's circle. The list refreshes automatically. Create a
 profile by launching Ladybird with `--profile <name>`.

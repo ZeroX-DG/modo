@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 12:05:40 +1300
+Subject: [PATCH] Key Qt workspaces by space ID
+
+---
+ UI/Qt/Application.cpp | 24 +++++++++++++++---------
+ UI/Qt/Application.h   |  3 ++-
+ 2 files changed, 17 insertions(+), 10 deletions(-)
+
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index 98817f845db..cf090c934cd 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -1622,7 +1622,7 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
+ BrowserWindow& Application::new_window(ProfileContext& context, Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation)
+ {
+     auto* frame = new ProfileWindow(is_private == WebView::IsPrivate::Yes);
+-    auto* window = new BrowserWindow(context, *frame, initial_urls, is_popup_window, is_private, hub_view_id);
++    auto* window = new BrowserWindow(context, *frame, SpaceId::default_for(context.identity()), initial_urls, is_popup_window, is_private, hub_view_id);
+     frame->add_workspace(*window);
+ 
+     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == context.settings().new_tab_page_url();
+@@ -1652,9 +1652,9 @@ BrowserWindow& Application::new_window(ProfileContext& context, Vector<URL::URL>
+     return *window;
+ }
+ 
+-BrowserWindow& Application::new_workspace(ProfileWindow& frame, ProfileContext& context, Vector<URL::URL> const& urls, WebView::IsPrivate is_private, Optional<SessionWindowId> restored_window)
++BrowserWindow& Application::new_workspace(ProfileWindow& frame, ProfileContext& context, SpaceId space_id, Vector<URL::URL> const& urls, WebView::IsPrivate is_private, Optional<SessionWindowId> restored_window)
+ {
+-    auto* workspace = new BrowserWindow(context, frame, urls, BrowserWindow::IsPopupWindow::No, is_private, {}, restored_window);
++    auto* workspace = new BrowserWindow(context, frame, move(space_id), urls, BrowserWindow::IsPopupWindow::No, is_private, {}, restored_window);
+     frame.add_workspace(*workspace);
+     QObject::connect(workspace, &QObject::destroyed, m_application.ptr(), [this, workspace] {
+         if (m_active_window == workspace)
+@@ -1668,6 +1668,12 @@ BrowserWindow& Application::new_workspace(ProfileWindow& frame, ProfileContext&
+     return *workspace;
+ }
+ 
++BrowserWindow& Application::new_space(BrowserWindow& origin)
++{
++    auto& context = origin.profile_context();
++    return new_workspace(origin.profile_window(), context, SpaceId::create(context.identity()), { context.settings().new_tab_page_url() }, origin.is_private());
++}
++
+ ErrorOr<void> Application::switch_profile(BrowserWindow& origin, ByteString const& name, ByteString const& identity)
+ {
+     auto* context = m_profiles.find(identity);
+@@ -1682,18 +1688,17 @@ ErrorOr<void> Application::switch_profile(BrowserWindow& origin, ByteString cons
+ #endif
+     }
+     auto& frame = origin.profile_window();
+-    if (auto* workspace = frame.workspace_for(*context)) {
+-        frame.activate_workspace(*workspace);
++    auto default_space = SpaceId::default_for(context->identity());
++    if (frame.switch_space(default_space))
+         return {};
+-    }
+ 
+     auto is_private = origin.is_private();
+     auto& session = context->session_store(is_private);
+     auto plan = is_private == WebView::IsPrivate::No ? session.take_launch_plan() : Vector<RestoredSessionWindow> {};
+     if (plan.is_empty()) {
+-        new_workspace(frame, *context, { context->settings().new_tab_page_url() }, is_private);
++        new_workspace(frame, *context, move(default_space), { context->settings().new_tab_page_url() }, is_private);
+     } else {
+-        auto& workspace = new_workspace(frame, *context, {}, is_private, plan.first().window_id);
++        auto& workspace = new_workspace(frame, *context, move(default_space), {}, is_private, plan.first().window_id);
+         Vector<RestoredSessionTab> tabs;
+         for (auto const& restored : plan) {
+             for (auto const& tab : restored.tabs) {
+@@ -1925,7 +1930,8 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const&
+             : (i == plan.size() - 1 ? frontmost_window_configuration : configuration_for_new_window());
+ 
+         auto* frame = new ProfileWindow;
+-        auto* window = new BrowserWindow(profile_context(), *frame, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id);
++        auto& context = profile_context();
++        auto* window = new BrowserWindow(context, *frame, SpaceId::default_for(context.identity()), {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id);
+         frame->add_workspace(*window);
+         window->restore_tabs(restored.tabs, restored.active_tab_index);
+         present_window(*window, configuration, ShowWindow::Yes);
+diff --git a/UI/Qt/Application.h b/UI/Qt/Application.h
+index 56191b5e6a5..f869986e77e 100644
+--- a/UI/Qt/Application.h
++++ b/UI/Qt/Application.h
+@@ -140,7 +140,7 @@ public:
+     // A page's initial navigation, when there is one, starts in place of the first initial URL.
+     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+     BrowserWindow& new_window(ProfileContext&, Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+-    BrowserWindow& new_workspace(ProfileWindow&, ProfileContext&, Vector<URL::URL> const&, WebView::IsPrivate, Optional<SessionWindowId> restored_window = {});
++    BrowserWindow& new_space(BrowserWindow& origin);
+     ErrorOr<void> switch_profile(BrowserWindow&, ByteString const& name, ByteString const& identity);
+     WindowConfiguration configuration_for_new_window() const;
+     WindowConfiguration configuration_for_new_window(ProfileContext&) const;
+@@ -246,6 +246,7 @@ public:
+     virtual bool supports_private_browsing_windows() const override { return true; }
+ 
+ private:
++    BrowserWindow& new_workspace(ProfileWindow&, ProfileContext&, SpaceId, Vector<URL::URL> const&, WebView::IsPrivate, Optional<SessionWindowId> restored_window = {});
+     void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow);
+     explicit Application();
+ 

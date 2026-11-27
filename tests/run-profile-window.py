@@ -43,11 +43,12 @@ def run_case(shutdown):
         preferences = configparser.ConfigParser()
         preferences.read(window_settings)
         assert preferences.getint("sidebar", "expandedWidth") == 330
-        for name in ["work", "personal"]:
+        for name, tab_counts in [("work", [1, 2]), ("personal", [2])]:
             with sqlite3.connect(root / "data" / "Ladybird" / "Profiles" / name / "Sessions.db") as database:
                 assert database.execute("PRAGMA quick_check").fetchone()[0] == "ok"
                 assert database.execute("SELECT clean_exit FROM SessionLifecycle WHERE id = 1").fetchone()[0] == 1
-                assert database.execute("SELECT count(*) FROM SessionTabs").fetchone()[0] == 2
+                sessions = database.execute("SELECT count(*) FROM SessionTabs GROUP BY session_id ORDER BY count(*)")
+                assert [count for (count,) in sessions] == tab_counts
         print(f"PASS: both profiles save their tabs and record a clean {shutdown} shutdown")
 
 
