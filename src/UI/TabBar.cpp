@@ -115,11 +115,13 @@ namespace Ladybird
     static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
     // A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
     static constexpr int PINNED_TAB_COLUMNS = 4;
+    static constexpr int PINNED_TILE_ICON_SIZE = 14;
     static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
     // The line between the sidebar's pinned tiles and its other tabs, with the room around it.
     static constexpr int PINNED_TABS_SEPARATOR_HEIGHT = 15;
     // Rows in the sidebar are 30 px, a point apart.
     static constexpr int VERTICAL_TAB_HEIGHT = 31;
+    static constexpr int VERTICAL_SESSION_CONTROLS_HEIGHT = 2 * VERTICAL_TAB_HEIGHT;
     static constexpr qreal VERTICAL_TAB_RADIUS = 6;
     static constexpr qreal COLLAPSED_VERTICAL_TAB_RADIUS = 7;
     static constexpr int VERTICAL_TABS_COLLAPSED_WIDTH = browser_chrome_layout_policy().collapsed_sidebar_width;
@@ -333,6 +335,12 @@ namespace Ladybird
     static QRectF tab_card_shape_rect(QRectF const &rect)
     {
         return rect.adjusted(TAB_CARD_SHAPE_HORIZONTAL_INSET, TAB_CARD_SHAPE_TOP_INSET, -TAB_CARD_SHAPE_HORIZONTAL_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
+    }
+
+    static QRect centered_tab_icon_rect(QRectF const &card, int size)
+    {
+        auto center = card.center();
+        return {qRound(center.x()) - (size / 2), qRound(center.y()) - (size / 2), size, size};
     }
 
     static HorizontalTabEndRoom settled_horizontal_tab_end_room(int index, int count)
@@ -1099,7 +1107,7 @@ QLabel#LadybirdTabPreviewURL {{
     {
         // One row is enough when space is limited; the remaining tabs can scroll into view.
         if (tab_layout() != TabLayout::Horizontal)
-            return {vertical_tab_width(m_available_width, tab_layout()), count() > 0 ? (2 * VERTICAL_TAB_BAR_END_ROOM) + VERTICAL_TAB_HEIGHT : 0};
+            return {vertical_tab_width(m_available_width, tab_layout()), (2 * VERTICAL_TAB_BAR_END_ROOM) + VERTICAL_SESSION_CONTROLS_HEIGHT + (count() > 0 ? VERTICAL_TAB_HEIGHT : 0)};
         return QTabBar::minimumSizeHint();
     }
 
@@ -1251,9 +1259,7 @@ QLabel#LadybirdTabPreviewURL {{
         auto pinned_count = is_vertical ? region.count : pinned_tab_count();
         // While tabs make way for a pinned tab dragged in from another window, the pinned tabs can take up another row.
         auto pinned_region_growth = qRound(current_pinned_region_growth());
-        auto fixed_height = region.scrolls ? 0 : region.height + pinned_region_growth;
-        // NB: Without pinned tabs in the way, the unpinned tabs also use the room above them.
-        auto unpinned_clip_top = fixed_height > 0 ? VERTICAL_TAB_BAR_END_ROOM + fixed_height : 0;
+        auto unpinned_clip_top = max(0, vertical_session_controls_top(region, pinned_region_growth) + VERTICAL_SESSION_CONTROLS_HEIGHT);
         QRect unpinned_clip{0, unpinned_clip_top, width(), max(0, height() - unpinned_clip_top)};
 
         // Titles are shaped once and kept for as long as some tab shows them, since resizing the window repaints the tab
@@ -1315,8 +1321,7 @@ QLabel#LadybirdTabPreviewURL {{
             if (index == dragged_index)
                 continue;
 
-            // Unpinned tabs scroll under the pinned ones, so they never paint over them. The clips that each tab's title sets
-            // later intersect with this one, rather than replacing it.
+            // Unpinned tabs scroll under the session controls and any pins above them.
             if (is_vertical)
             {
                 if (index >= pinned_count)
@@ -1388,20 +1393,22 @@ QLabel#LadybirdTabPreviewURL {{
                 }
             }
 
-            // NB: The hovered horizontal tabs were filled before any tab was painted.
-            if (selection < 1.0 && is_hovered && is_vertical)
+            // Keep the resting tile fill while the hover tint fades in over it.
+            if (selection < 1.0 && is_vertical && (is_hovered || is_pinned_tile))
             {
-                painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
-                painter.setPen(Qt::NoPen);
-                painter.drawPath(tab_path);
-            }
-            else if (selection < 1.0 && is_vertical && !is_collapsed_vertical && is_pinned_tile)
-            {
-                // The pinned tiles at the top of the sidebar are always filled, so they read as a grid of buttons. The fill
-                // fades as they move into the collapsed sidebar's column, where they are not.
-                painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0 - region.collapsedness));
-                painter.setPen(Qt::NoPen);
-                painter.drawPath(tab_path);
+                auto const &palette = Theme::chrome_palette(*this);
+                auto fill = vertical_tab_hover_surface(palette, hover_progress);
+                if (is_pinned_tile)
+                {
+                    auto resting_alpha = vertical_tab_hover_surface(palette, 1.0 - region.collapsedness).alphaF();
+                    fill.setAlphaF(resting_alpha + (1.0f - resting_alpha) * fill.alphaF());
+                }
+                if (fill.alpha() > 0)
+                {
+                    painter.setBrush(fill);
+                    painter.setPen(Qt::NoPen);
+                    painter.drawPath(tab_path);
+                }
             }
             if (selection > 0.0)
             {
@@ -1443,7 +1450,7 @@ QLabel#LadybirdTabPreviewURL {{
                 if (favicon_shrink > 0)
                 {
                     // While the tab loads, the favicon shrinks to fit inside the ring, so a square favicon never touches it.
-                    auto scale = 1 - ((1 - (static_cast<qreal>(LOADING_FAVICON_SIZE) / TAB_ICON_SIZE)) * favicon_shrink);
+                    auto scale = 1 - ((1 - (static_cast<qreal>(LOADING_FAVICON_SIZE) / icon_rect.width())) * favicon_shrink);
                     auto pixmap = shown_icon.pixmap(shown_rect.size(), devicePixelRatioF());
                     QRectF target{QPointF(), QSizeF(shown_rect.size()) * scale};
                     target.moveCenter(QRectF(shown_rect).center());
@@ -1476,18 +1483,11 @@ QLabel#LadybirdTabPreviewURL {{
 
             if (is_collapsed_vertical || is_pinned_tile)
             {
-                // The speaker and the microphone take the favicon's place on a pinned tile.
-                if (is_pinned_tile && (tabButton(index, QTabBar::LeftSide) || microphone_indicator(index)))
+                if (!is_vertical && (tabButton(index, QTabBar::LeftSide) || microphone_indicator(index)))
                     continue;
 
-                auto icon_center = shape_rect.center();
-                QRect icon_rect{
-                    qRound(icon_center.x()) - (TAB_ICON_SIZE / 2),
-                    qRound(icon_center.y()) - (TAB_ICON_SIZE / 2),
-                    TAB_ICON_SIZE,
-                    TAB_ICON_SIZE,
-                };
-                paint_icon(icon_rect);
+                auto icon_size = is_vertical && is_pinned_tile ? PINNED_TILE_ICON_SIZE : TAB_ICON_SIZE;
+                paint_icon(centered_tab_icon_rect(shape_rect, icon_size));
                 continue;
             }
 
@@ -1677,7 +1677,7 @@ QLabel#LadybirdTabPreviewURL {{
         if (is_vertical && (region.count > 0 || pinned_region_growth > 0))
         {
             painter.setPen(Theme::chrome(*this).separator);
-            auto separator_y = VERTICAL_TAB_BAR_END_ROOM + region.height + pinned_region_growth - (PINNED_TABS_SEPARATOR_HEIGHT / 2) - (region.scrolls ? m_scroll_offset : 0);
+            auto separator_y = vertical_session_controls_top(region, pinned_region_growth) - (PINNED_TABS_SEPARATOR_HEIGHT / 2);
             painter.drawLine(QPoint(10, separator_y), QPoint(width() - 10, separator_y));
         }
     }
@@ -2081,7 +2081,7 @@ QLabel#LadybirdTabPreviewURL {{
                 if (m_tab_widget->tree_row(index) >= 0)
                     ++row;
             }
-            return {vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + region.height + row * VERTICAL_TAB_HEIGHT - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT};
+            return unpinned_tab_rect(row, region);
         }
 
         auto unpinned_count = count() + 1 - pinned_count;
@@ -2239,7 +2239,7 @@ QLabel#LadybirdTabPreviewURL {{
                         continue;
                     auto target = position < static_cast<size_t>(region.count)
                         ? vertical_tab_rect(position, region)
-                        : QRect(vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + region.height + unpinned_row++ * VERTICAL_TAB_HEIGHT - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT);
+                        : unpinned_tab_rect(unpinned_row++, region);
                     move_to(index, target);
                 }
                 return preview;
@@ -3142,35 +3142,45 @@ QLabel#LadybirdTabPreviewURL {{
             return region;
 
         auto bar_width = vertical_bar_width();
-        if (!pinned_tabs_are_tiles())
+        if (pinned_tabs_are_tiles())
         {
-            region.columns = 1;
-            region.tile_width = bar_width;
+            // During a toggle, the grid keeps its open dimensions while each tile moves toward its collapsed row.
+            if (m_tab_widget->vertical_tabs_are_toggling())
+            {
+                bar_width = m_tab_widget->vertical_tabs_toggle_open_tab_width();
+                region.collapsedness = m_tab_widget->vertical_tabs_toggle_collapsedness();
+                region.collapsed_row_width = m_tab_widget->vertical_tabs_toggle_collapsed_tab_width();
+            }
+            region.columns = PINNED_TAB_COLUMNS;
+            region.tile_width = bar_width / region.columns;
+            // The card is square inside the layout rectangle, with equal gaps between consecutive cards on either axis.
+            region.tile_height = max(0, region.tile_width - 2 * TAB_CARD_SHAPE_HORIZONTAL_INSET) + TAB_CARD_SHAPE_TOP_INSET + TAB_CARD_SHAPE_BOTTOM_INSET;
+            region.row_stride = region.tile_width;
         }
         else
         {
-            // The tiles stretch to fill each row.
-            region.columns = PINNED_TAB_COLUMNS;
-            region.tile_width = bar_width / region.columns;
+            region.tile_width = bar_width;
+            region.tile_height = VERTICAL_TAB_HEIGHT;
+            region.row_stride = VERTICAL_TAB_HEIGHT;
         }
 
         auto rows = (region.count + region.columns - 1) / region.columns;
-        // NB: The sidebar keeps its open layout while it closes, and takes it at once as it opens, so the tiles move
-        //     between their grid at the open sidebar's width and the column at the collapsed sidebar's width as it toggles.
-        //     A tile that followed the sidebar's width on the way would grow before it shrinks.
-        if (pinned_tabs_are_tiles() && m_tab_widget && m_tab_widget->vertical_tabs_are_toggling())
-        {
-            region.collapsedness = m_tab_widget->vertical_tabs_toggle_collapsedness();
-            region.tile_width = m_tab_widget->vertical_tabs_toggle_open_tab_width() / region.columns;
-            region.collapsed_row_width = m_tab_widget->vertical_tabs_toggle_collapsed_tab_width();
-            region.height = qRound(((rows + ((region.count - rows) * region.collapsedness)) * VERTICAL_TAB_HEIGHT)) + PINNED_TABS_SEPARATOR_HEIGHT;
-        }
-        else
-        {
-            region.height = (rows * VERTICAL_TAB_HEIGHT) + PINNED_TABS_SEPARATOR_HEIGHT;
-        }
-        region.scrolls = region.height > height() / 2;
+        auto open_height = (rows - 1) * region.row_stride + region.tile_height;
+        auto collapsed_height = region.count * VERTICAL_TAB_HEIGHT;
+        region.height = qRound(open_height + ((collapsed_height - open_height) * region.collapsedness)) + PINNED_TABS_SEPARATOR_HEIGHT;
+        region.scrolls = region.height > (height() - VERTICAL_SESSION_CONTROLS_HEIGHT) / 2;
         return region;
+    }
+
+    int TabBar::vertical_session_controls_top(PinnedRegion const &region, int pinned_growth) const
+    {
+        return VERTICAL_TAB_BAR_END_ROOM + region.height + pinned_growth - (region.scrolls ? m_scroll_offset : 0);
+    }
+
+    QRect TabBar::unpinned_tab_rect(int row, PinnedRegion const &region) const
+    {
+        auto top = VERTICAL_TAB_BAR_END_ROOM + region.height + VERTICAL_SESSION_CONTROLS_HEIGHT;
+        return {vertical_tabs_left(), top + (row * VERTICAL_TAB_HEIGHT) - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT};
     }
 
     bool TabBar::pinned_tabs_are_tiles() const
@@ -3196,19 +3206,21 @@ QLabel#LadybirdTabPreviewURL {{
             auto row = index / region.columns;
             auto column = index % region.columns;
             auto scroll_offset = region.scrolls ? m_scroll_offset : 0;
-            QRect tile{vertical_tabs_left() + (column * region.tile_width), VERTICAL_TAB_BAR_END_ROOM + (row * VERTICAL_TAB_HEIGHT) - scroll_offset, region.tile_width, VERTICAL_TAB_HEIGHT};
+            QRect tile{vertical_tabs_left() + (column * region.tile_width), VERTICAL_TAB_BAR_END_ROOM + (row * region.row_stride) - scroll_offset, region.tile_width, region.tile_height};
             if (region.collapsedness <= 0)
                 return tile;
             QRect row_in_column{vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + (index * VERTICAL_TAB_HEIGHT) - scroll_offset, region.collapsed_row_width, VERTICAL_TAB_HEIGHT};
             auto mix = [&](int a, int b)
             { return qRound(a + ((b - a) * region.collapsedness)); };
-            return {mix(tile.left(), row_in_column.left()), mix(tile.top(), row_in_column.top()), mix(tile.width(), row_in_column.width()), VERTICAL_TAB_HEIGHT};
+            auto top = mix(tile.top(), row_in_column.top());
+            auto bottom = mix(tile.bottom(), row_in_column.bottom());
+            return {mix(tile.left(), row_in_column.left()), top, mix(tile.width(), row_in_column.width()), bottom - top + 1};
         }
 
         auto unpinned_index = m_tab_widget ? m_tab_widget->tree_row(index) : index - region.count;
         if (unpinned_index < 0)
             return {};
-        return {vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + region.height + (unpinned_index * VERTICAL_TAB_HEIGHT) - m_scroll_offset, vertical_bar_width(), VERTICAL_TAB_HEIGHT};
+        return unpinned_tab_rect(unpinned_index, region);
     }
 
     int TabBar::tab_index_at(QPoint const &position) const
@@ -3253,15 +3265,18 @@ QLabel#LadybirdTabPreviewURL {{
                 return -1;
             }
             auto x = position.x() - vertical_tabs_left();
-            if (x < 0 || x >= region.columns * region.tile_width)
+            if (x < 0 || x >= region.columns * region.tile_width || pinned_y % region.row_stride >= region.tile_height)
                 return -1;
-            auto row = pinned_y / VERTICAL_TAB_HEIGHT;
+            auto row = pinned_y / region.row_stride;
             auto column = min(x / region.tile_width, region.columns - 1);
             auto index = (row * region.columns) + column;
             return index < region.count ? index : -1;
         }
 
-        auto row_y = y - region.height + m_scroll_offset;
+        if (position.y() < vertical_session_controls_top(region) + VERTICAL_SESSION_CONTROLS_HEIGHT)
+            return -1;
+
+        auto row_y = y - region.height - VERTICAL_SESSION_CONTROLS_HEIGHT + m_scroll_offset;
         if (row_y < 0)
             return -1;
         auto row = row_y / VERTICAL_TAB_HEIGHT;
@@ -3278,7 +3293,7 @@ QLabel#LadybirdTabPreviewURL {{
     QSize TabBar::vertical_size_hint(int tab_count) const
     {
         auto region = pinned_region();
-        return {vertical_tab_width(m_available_width, tab_layout()), (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + (max(0, m_tab_widget ? m_tab_widget->visible_unpinned_tab_count() : tab_count - region.count) * VERTICAL_TAB_HEIGHT)};
+        return {vertical_tab_width(m_available_width, tab_layout()), (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + VERTICAL_SESSION_CONTROLS_HEIGHT + (max(0, m_tab_widget ? m_tab_widget->visible_unpinned_tab_count() : tab_count - region.count) * VERTICAL_TAB_HEIGHT)};
     }
 
     bool TabBar::vertical_tabs_are_on_right() const
@@ -3290,8 +3305,7 @@ QLabel#LadybirdTabPreviewURL {{
     {
         if (tab_layout() == TabLayout::Horizontal)
             return count() > 0 ? max(0, tabRect(count() - 1).right() + 1 - width()) : 0;
-        auto region = pinned_region();
-        return max(0, (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + (m_tab_widget->visible_unpinned_tab_count() * VERTICAL_TAB_HEIGHT) - height());
+        return max(0, vertical_size_hint(count()).height() - height());
     }
 
     void TabBar::set_scroll_offset(int offset)
@@ -3328,17 +3342,15 @@ QLabel#LadybirdTabPreviewURL {{
         if (index < region.count && !region.scrolls)
             return;
 
-        // Where the tab sits in the part of the bar that scrolls.
-        auto tab_top = index < region.count
-            ? (index / region.columns) * VERTICAL_TAB_HEIGHT
-            : region.height + (m_tab_widget->tree_row(index) * VERTICAL_TAB_HEIGHT) - region.fixed_height();
-        auto tab_bottom = tab_top + VERTICAL_TAB_HEIGHT;
-        auto visible_height = height() - (2 * VERTICAL_TAB_BAR_END_ROOM) - region.fixed_height();
-
-        if (tab_top < m_scroll_offset)
-            set_scroll_offset(tab_top);
-        else if (tab_bottom > m_scroll_offset + visible_height)
-            set_scroll_offset(tab_bottom - visible_height);
+        auto tab_rect = vertical_tab_rect(index, region);
+        if (tab_rect.isEmpty())
+            return;
+        auto top = region.scrolls ? VERTICAL_TAB_BAR_END_ROOM : vertical_session_controls_top(region) + VERTICAL_SESSION_CONTROLS_HEIGHT;
+        auto bottom = height() - VERTICAL_TAB_BAR_END_ROOM;
+        if (tab_rect.top() < top)
+            set_scroll_offset(m_scroll_offset + tab_rect.top() - top);
+        else if (tab_rect.bottom() + 1 > bottom)
+            set_scroll_offset(m_scroll_offset + tab_rect.bottom() + 1 - bottom);
     }
 
     void TabBar::set_hovered_tab_index(int index)
@@ -3367,7 +3379,7 @@ QLabel#LadybirdTabPreviewURL {{
                 microphone->set_placement(placement);
         };
 
-        // The speaker and the microphone take the favicon's place, side by side in the middle of a pinned tile's card.
+        // Horizontal pinned tabs center their speaker and microphone indicators.
         auto center_indicators_in = [](TabMicrophoneIndicator *microphone, QWidget *speaker, QRectF const &card)
         {
             auto size_of = [](QWidget const &widget)
@@ -3549,7 +3561,7 @@ QLabel#LadybirdTabPreviewURL {{
                 button->raise();
         };
 
-        auto place_collapsed_button = [&](int index, QWidget *button, QRect shape_rect)
+        auto place_favicon_badge = [&](int index, QWidget *button, QRectF const &shape_rect, int icon_size = TAB_ICON_SIZE)
         {
             if (!button)
                 return;
@@ -3563,14 +3575,13 @@ QLabel#LadybirdTabPreviewURL {{
 
             // The close button sits on the favicon's top left corner, the speaker on its bottom right corner, and the
             // microphone on its bottom left corner.
-            auto icon_center = QRectF(shape_rect).center();
-            QPoint icon_top_left{qRound(icon_center.x()) - (TAB_ICON_SIZE / 2), qRound(icon_center.y()) - (TAB_ICON_SIZE / 2)};
+            auto icon_top_left = centered_tab_icon_rect(shape_rect, icon_size).topLeft();
             auto is_close_button = button == tabButton(index, QTabBar::RightSide);
-            auto badge_center = icon_top_left + QPoint(TAB_ICON_SIZE, TAB_ICON_SIZE) + RAIL_BADGE_CORNER_OUTSET;
+            auto badge_center = icon_top_left + QPoint(icon_size, icon_size) + RAIL_BADGE_CORNER_OUTSET;
             if (is_close_button)
                 badge_center = icon_top_left - RAIL_BADGE_CORNER_OUTSET;
             else if (button == microphone_indicator(index))
-                badge_center = icon_top_left + QPoint(-RAIL_BADGE_CORNER_OUTSET.x(), TAB_ICON_SIZE + RAIL_BADGE_CORNER_OUTSET.y());
+                badge_center = icon_top_left + QPoint(-RAIL_BADGE_CORNER_OUTSET.x(), icon_size + RAIL_BADGE_CORNER_OUTSET.y());
             auto button_position = badge_center - QPoint(button_size.width() / 2, button_size.height() / 2);
 
             // NB: As above, move the button before showing it.
@@ -3595,6 +3606,13 @@ QLabel#LadybirdTabPreviewURL {{
         };
 
         auto region = pinned_region();
+        auto controls_top = vertical_session_controls_top(region, qRound(current_pinned_region_growth()));
+        if (m_tab_widget && m_tab_widget->m_session_tabs_header && m_tab_widget->m_session_tabs_header->parentWidget() == this)
+        {
+            m_tab_widget->m_session_tabs_header->move(vertical_tabs_left(), controls_top);
+            m_tab_widget->m_new_tab_button->move(vertical_tabs_left(), controls_top + VERTICAL_TAB_HEIGHT);
+        }
+
         for (int index = 0; index < count(); ++index)
         {
             auto tab_rect = shifted_tab_rect(index);
@@ -3612,8 +3630,8 @@ QLabel#LadybirdTabPreviewURL {{
             auto *speaker = tabButton(index, QTabBar::LeftSide);
             auto *microphone = microphone_indicator(index);
 
-            // An unpinned tab scrolled under the pinned tabs keeps its buttons out of sight.
-            if (region.count > 0 && !region.scrolls && index >= region.count && tab_rect.top() < region.height)
+            // Hide the buttons on rows clipped by the session controls.
+            if (index >= region.count && tab_rect.top() < controls_top + VERTICAL_SESSION_CONTROLS_HEIGHT)
             {
                 for (auto *button : {close_button, speaker, static_cast<QWidget *>(microphone)})
                 {
@@ -3626,20 +3644,15 @@ QLabel#LadybirdTabPreviewURL {{
             if (tab_layout() == TabLayout::VerticalCollapsed)
             {
                 auto shape_rect = collapsed_vertical_tab_shape_rect(tab_rect);
-                place_collapsed_button(index, speaker, shape_rect);
-                place_collapsed_button(index, close_button, shape_rect);
-                place_collapsed_button(index, microphone, shape_rect);
+                place_favicon_badge(index, speaker, shape_rect);
+                place_favicon_badge(index, close_button, shape_rect);
+                place_favicon_badge(index, microphone, shape_rect);
             }
             else if (index < region.count && pinned_tabs_are_tiles())
             {
-                prepare_button(speaker, TabBarButton::Placement::Tab);
-                prepare_button(microphone, TabBarButton::Placement::Tab);
-                center_indicators_in(microphone, speaker, tab_rect);
-                for (auto *indicator : {static_cast<QWidget *>(microphone), speaker})
-                {
-                    if (indicator && indicator->isVisible() != (index != dragged_index))
-                        indicator->setVisible(index != dragged_index);
-                }
+                auto shape_rect = tab_card_shape_rect(QRectF(tab_rect));
+                place_favicon_badge(index, speaker, shape_rect, PINNED_TILE_ICON_SIZE);
+                place_favicon_badge(index, microphone, shape_rect, PINNED_TILE_ICON_SIZE);
             }
             else
             {
@@ -3691,7 +3704,8 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_bar->setDocumentMode(true);
         m_tab_bar->setElideMode(Qt::TextElideMode::ElideRight);
         m_tab_bar->setMovable(false);
-        m_tab_bar->setTabsClosable(true);
+        // BrowserWindow adds close buttons for unpinned tabs.
+        m_tab_bar->setTabsClosable(false);
         m_tab_bar->setExpanding(false);
         m_tab_bar->setUsesScrollButtons(false);
         m_tab_bar->setDrawBase(false);
@@ -5311,10 +5325,10 @@ QLabel#LadybirdTabPreviewURL {{
             delete top_row_layout;
         }
 
-        m_session_tabs_header->setParent(m_vertical_tab_bar_column);
+        m_session_tabs_header->setParent(m_tab_bar);
         m_session_tabs_header->show();
-        m_vertical_tab_bar_column_layout->addWidget(m_session_tabs_header, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
-        m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
+        m_new_tab_button->setParent(m_tab_bar);
+        m_new_tab_button->show();
         m_vertical_tab_bar_column_layout->addWidget(m_tab_bar);
         m_vertical_tab_bar_column_layout->addStretch(1);
         m_profile_switcher->setParent(m_vertical_tab_bar_column);

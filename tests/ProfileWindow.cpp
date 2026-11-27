@@ -2,6 +2,7 @@
 #include <LibMain/Main.h>
 #include <LibURL/Parser.h>
 #include <UI/ProfileWindow.h>
+#include <UI/TabBar.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
@@ -11,6 +12,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QEventLoop>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QToolButton>
@@ -98,10 +100,79 @@ int main(int argc, char** argv)
     QTimer::singleShot(1500, &frame, [&] {
         check_profile_order(work, false);
         VERIFY(sidebar_width(work) == 260);
+        auto* tab_bar = work.findChild<TabBar*>();
+        auto* session_header = work.findChild<QWidget*>("ModoSessionTabsHeader");
+        auto* new_tab_button = work.findChild<QToolButton*>("LadybirdNewTabButton");
+        VERIFY(tab_bar && session_header && new_tab_button);
+        VERIFY(session_header->parentWidget() == tab_bar);
+        VERIFY(new_tab_button->parentWidget() == tab_bar);
+        auto unpinned_header_top = session_header->y();
+        work.pin_tab(*original_tab);
+        auto pinned_header_top = session_header->y();
+        VERIFY(pinned_header_top > unpinned_header_top);
+        VERIFY(new_tab_button->y() == pinned_header_top + session_header->height());
+
+        auto index = work.tab_index(original_tab);
+        VERIFY(!tab_bar->tabButton(index, QTabBar::LeftSide));
+        VERIFY(!tab_bar->tabButton(index, QTabBar::RightSide));
+        auto saved_icon = tab_bar->tabIcon(index);
+        QPixmap favicon(16, 16);
+        favicon.fill(Qt::magenta);
+        tab_bar->setTabIcon(index, QIcon(favicon));
+        tab_bar->set_tab_audio_button(index, new TabBarButton(QIcon(), TabBarButton::Role::Audio));
+        auto check_pinned_tile = [&] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+            auto card_width = tab_bar->width() / 4 - 10;
+            // The first card ends one pixel before its layout rectangle, followed by the 15 px separator.
+            auto card_height = session_header->y() - unpinned_header_top - 1 - 15;
+            VERIFY(card_width == card_height);
+
+            auto pinned_area = tab_bar->grab(QRect(0, 0, tab_bar->width(), session_header->y())).toImage();
+            QRect favicon_bounds;
+            for (int y = 0; y < pinned_area.height(); ++y) {
+                for (int x = 0; x < pinned_area.width(); ++x) {
+                    if (pinned_area.pixelColor(x, y) == QColor(Qt::magenta))
+                        favicon_bounds |= QRect(x, y, 1, 1);
+                }
+            }
+            VERIFY(favicon_bounds.size() == QSize(14, 14) * pinned_area.devicePixelRatio());
+            return card_width;
+        };
+        auto original_tile_width = check_pinned_tile();
+        resize_sidebar(work, 280);
+        VERIFY(check_pinned_tile() > original_tile_width);
+
+        tab_bar->set_tab_audio_button(index, nullptr);
+        tab_bar->setTabIcon(index, saved_icon);
+        work.unpin_tab(*original_tab);
+        VERIFY(session_header->y() == unpinned_header_top);
+        VERIFY(tab_bar->tab_close_button(work.tab_index(original_tab)));
+
+        auto* background_tab = work.tab_at(1 - work.tab_index(original_tab));
+        work.pin_tab(*background_tab);
+        auto move_over_tab_bar = [&](QPoint point) {
+            QMouseEvent move(QEvent::MouseMove, point, tab_bar->mapToGlobal(point), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(tab_bar, &move);
+        };
+        QPoint tile_sample(tab_bar->width() / 8, 12);
+        QPoint outside_tile(tab_bar->width() - 1, 0);
+        auto tile_color = [&] {
+            return tab_bar->grab(QRect(tile_sample, QSize(1, 1))).toImage().pixelColor(0, 0);
+        };
+        move_over_tab_bar(outside_tile);
+        auto resting_color = tile_color();
+        move_over_tab_bar(tile_sample);
+        QEventLoop hover_animation;
+        QTimer::singleShot(200, &hover_animation, &QEventLoop::quit);
+        hover_animation.exec();
+        VERIFY(tile_color() != resting_color);
+        move_over_tab_bar(outside_tile);
+        VERIFY(tile_color() == resting_color);
+        work.unpin_tab(*background_tab);
+
         VERIFY(!Theme::is_dark());
         auto work_accent = Theme::accent();
         VERIFY(work_accent.blue() > work_accent.red());
-        resize_sidebar(work, 280);
         click_profile(work, "personal");
         auto* personal = frame.active_workspace();
         VERIFY(personal && personal != &work);

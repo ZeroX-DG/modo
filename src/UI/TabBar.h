@@ -215,19 +215,20 @@ namespace Ladybird
             int count{0};
             int columns{1};
             int tile_width{0};
+            int tile_height{0};
+            int row_stride{0};
             int height{0};
             // While the sidebar opens or closes, the tiles move between their grid in the open sidebar, at 0, and the
             // collapsed sidebar's one column, at 1, whose rows are this wide.
             qreal collapsedness{0};
             int collapsed_row_width{0};
-            // The pinned tabs stay in place only while they fit in half the bar's height. Past that, they scroll with the
-            // unpinned tabs, so every tab stays within reach.
+            // Pins and session controls scroll with the unpinned tabs when the pinned section grows too tall.
             bool scrolls{false};
-
-            int fixed_height() const { return scrolls ? 0 : height; }
         };
         PinnedRegion pinned_region() const;
         PinnedRegion pinned_region_for(int pinned_count) const;
+        int vertical_session_controls_top(PinnedRegion const &, int pinned_growth = 0) const;
+        QRect unpinned_tab_rect(int row, PinnedRegion const &) const;
         QRect vertical_tab_rect(int index, PinnedRegion const &) const;
         bool pinned_tabs_are_tiles() const;
         int vertical_bar_width() const;
@@ -421,6 +422,8 @@ namespace Ladybird
         virtual void resizeEvent(QResizeEvent *) override;
 
     private:
+        friend class TabBar;
+
         void refresh_tab_tree(bool reorder = false);
         Modo::TabTree<Tab *> m_tab_tree;
         Vector<Tab *> m_visible_unpinned_tabs;
