@@ -36,6 +36,7 @@ private:
         ByteString profile_name;
         QString name;
         QString profile_label;
+        QString emoji;
         bool operator==(SpaceEntry const&) const = default;
     };
 
@@ -46,6 +47,7 @@ private:
     void reveal_current_space();
     void create_space();
     void rename_space();
+    void change_emoji();
     void delete_space();
 
     BrowserWindow& m_workspace;

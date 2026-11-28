@@ -33,15 +33,30 @@ namespace Ladybird {
 static constexpr int SPACE_BUTTON_SIZE = 30;
 static constexpr int SPACE_BUTTON_SPACING = 3;
 
-static QString space_emoji(SpaceId const& id)
+static constexpr auto SPACE_EMOJIS = to_array<char const*>({
+    "🌿", "🪐", "🌊", "🧩", "🎧", "🍊", "🐚", "🛶", "🔭", "🛰️", "🌵", "🗻",
+    "🐙", "🎒", "🛠️", "🌙", "📚", "🧭", "💡", "🎨", "🚲", "☕", "🦋", "🍉",
+    "🔮", "🌻", "🦊", "🌋", "🎮", "🧪", "⛺", "📷", "🚀", "🌴", "🔑", "🦜",
+});
+
+static QString automatic_emoji(SpaceId const& id)
 {
-    static constexpr auto emojis = to_array<char const*>({
-        "🌿", "🪐", "🌊", "🧩", "🎧", "🍊", "🐚", "🛶", "🔭", "🛰️", "🌵", "🗻",
-        "🐙", "🎒", "🛠️", "🌙", "📚", "🧭", "💡", "🎨", "🚲", "☕", "🦋", "🍉",
-        "🔮", "🌻", "🦊", "🌋", "🎮", "🧪", "⛺", "📷", "🚀", "🌴", "🔑", "🦜",
-    });
     auto hash = pair_int_hash(id.profile_identity.hash(), static_cast<u32>(qHash(id.uuid)));
-    return QString::fromUtf8(emojis[hash % emojis.size()]);
+    return QString::fromUtf8(SPACE_EMOJIS[hash % SPACE_EMOJIS.size()]);
+}
+
+static QStringList emoji_choices()
+{
+    QStringList choices { "Automatic" };
+    for (auto* emoji : SPACE_EMOJIS)
+        choices.append(QString::fromUtf8(emoji));
+    return choices;
+}
+
+static String emoji_value(QString const& text)
+{
+    auto value = text.trimmed();
+    return value == "Automatic" ? String {} : ak_string_from_qstring(value);
 }
 
 static QString display_name(String const& name, ByteString const& profile_name)
@@ -200,8 +215,8 @@ QList<SpaceSwitcher::SpaceEntry> SpaceSwitcher::available_spaces() const
     auto& application = Application::the();
     auto is_private = m_workspace.is_private();
     for (auto const& profile : available_profiles()) {
-        auto append_space = [&](QUuid uuid, QString const& name) {
-            entries.append(SpaceEntry { { profile.identity, uuid }, profile.name, name, profile.label });
+        auto append_space = [&](QUuid uuid, QString const& name, QString const& emoji = {}) {
+            entries.append(SpaceEntry { { profile.identity, uuid }, profile.name, name, profile.label, emoji });
         };
         Vector<SessionSpace> disk_spaces;
         auto const* spaces = &disk_spaces;
@@ -213,11 +228,12 @@ QList<SpaceSwitcher::SpaceEntry> SpaceSwitcher::available_spaces() const
         }
         bool has_default_space = false;
         for (auto const& space : *spaces) {
+            auto emoji = qstring_from_ak_string(space.emoji.bytes_as_string_view());
             if (space.id == SessionStore::default_space_id) {
-                append_space({}, display_name(space.name, profile.name));
+                append_space({}, display_name(space.name, profile.name), emoji);
                 has_default_space = true;
             } else if (auto uuid = QUuid::fromString(qstring_from_ak_string(space.id.bytes_as_string_view())); !uuid.isNull()) {
-                append_space(uuid, display_name(space.name, profile.name));
+                append_space(uuid, display_name(space.name, profile.name), emoji);
             }
         }
         if (!has_default_space)
@@ -242,7 +258,7 @@ void SpaceSwitcher::refresh()
         auto* button = new SpaceButton(m_strip->widget());
         button->setObjectName("ModoSpaceEmoji");
         button->setFixedSize(SPACE_BUTTON_SIZE, SPACE_BUTTON_SIZE);
-        button->setText(space_emoji(space.id));
+        button->setText(space.emoji.isEmpty() ? automatic_emoji(space.id) : space.emoji);
         auto font = button->font();
         font.setPixelSize(10);
         button->setFont(font);
@@ -273,6 +289,8 @@ void SpaceSwitcher::refresh()
         });
         auto* rename = menu->addAction("Rename Space…", this, &SpaceSwitcher::rename_space);
         rename->setObjectName("ModoRenameSpace");
+        auto* change_emoji = menu->addAction("Change Emoji…", this, &SpaceSwitcher::change_emoji);
+        change_emoji->setObjectName("ModoChangeSpaceEmoji");
         if (!space.id.uuid.isNull()) {
             auto* remove = menu->addAction("Delete Space…", this, &SpaceSwitcher::delete_space);
             remove->setObjectName("ModoDeleteSpace");
@@ -310,6 +328,13 @@ void SpaceSwitcher::create_space()
             profile->setCurrentIndex(profile->count() - 1);
     }
     form->addRow("Name", name);
+    auto* emoji = new QComboBox(&dialog);
+    emoji->setObjectName("ModoNewSpaceEmoji");
+    emoji->setEditable(true);
+    emoji->setInsertPolicy(QComboBox::NoInsert);
+    emoji->addItems(emoji_choices());
+    emoji->setToolTip("Choose or paste one emoji");
+    form->addRow("Emoji", emoji);
     form->addRow("Profile", profile);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     auto* create = buttons->button(QDialogButtonBox::Ok);
@@ -325,7 +350,7 @@ void SpaceSwitcher::create_space()
 
     auto const& entry = profiles.at(profile->currentIndex());
     auto& app = Application::the();
-    auto created = app.create_space(m_workspace, ak_string_from_qstring(name->text().trimmed()), entry.identity, entry.name);
+    auto created = app.create_space(m_workspace, ak_string_from_qstring(name->text().trimmed()), entry.identity, entry.name, emoji_value(emoji->currentText()));
     if (created.is_error()) {
         QMessageBox::warning(this, "Unable to create space", qformatted("{}", created.error()));
         return;
@@ -348,6 +373,26 @@ void SpaceSwitcher::rename_space()
     auto result = Application::the().rename_space(m_workspace, ak_string_from_qstring(name.trimmed()));
     if (result.is_error()) {
         QMessageBox::warning(this, "Unable to rename space", qformatted("{}", result.error()));
+        return;
+    }
+    QTimer::singleShot(0, this, &SpaceSwitcher::refresh);
+}
+
+void SpaceSwitcher::change_emoji()
+{
+    auto const* space = current_space();
+    if (!space)
+        return;
+    QInputDialog dialog(window());
+    dialog.setWindowTitle("Change Space Emoji");
+    dialog.setLabelText("Choose or paste one emoji");
+    dialog.setComboBoxItems(emoji_choices());
+    dialog.setComboBoxEditable(true);
+    dialog.setTextValue(space->emoji.is_empty() ? QString("Automatic") : qstring_from_ak_string(space->emoji.bytes_as_string_view()));
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    if (auto result = Application::the().set_space_emoji(m_workspace, emoji_value(dialog.textValue())); result.is_error()) {
+        QMessageBox::warning(this, "Unable to change emoji", qformatted("{}", result.error()));
         return;
     }
     QTimer::singleShot(0, this, &SpaceSwitcher::refresh);

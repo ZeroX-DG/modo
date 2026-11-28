@@ -68,7 +68,7 @@ static void choose_space_action(BrowserWindow& workspace, QString const& name, Q
     button.click();
 }
 
-static void create_space(BrowserWindow& workspace, QString const& title, QString const& target_profile = {})
+static void create_space(BrowserWindow& workspace, QString const& title, QString const& target_profile = {}, QString const& emoji = {})
 {
     auto& button = add_space_button(workspace);
     VERIFY(button.isVisible());
@@ -77,7 +77,8 @@ static void create_space(BrowserWindow& workspace, QString const& title, QString
         VERIFY(dialog);
         auto* name = dialog->findChild<QLineEdit*>("ModoNewSpaceName");
         auto* profile = dialog->findChild<QComboBox*>("ModoNewSpaceProfile");
-        VERIFY(name && profile);
+        auto* emoji_field = dialog->findChild<QComboBox*>("ModoNewSpaceEmoji");
+        VERIFY(name && profile && emoji_field);
         VERIFY(profile->currentText() == qstring_from_ak_string(workspace.profile_context().identifier()));
         if (!target_profile.isEmpty()) {
             auto index = profile->findText(target_profile);
@@ -85,6 +86,8 @@ static void create_space(BrowserWindow& workspace, QString const& title, QString
             profile->setCurrentIndex(index);
         }
         name->setText(title);
+        if (!emoji.isEmpty())
+            emoji_field->setEditText(emoji);
         dialog->accept();
     });
     button.click();
@@ -133,6 +136,7 @@ int main(int argc, char** argv)
         auto const& spaces = work->session().spaces();
         VERIFY(spaces.size() == 2);
         VERIFY(spaces[0].name == "work"sv && spaces[1].name == "Project"sv);
+        VERIFY(space_button(*work, "Project", "work").text() == "👩🏽‍💻");
         choose_space_action(*work, "Project", "work");
         auto* project = frame.active_workspace();
         VERIFY(project && project != work);
@@ -144,6 +148,7 @@ int main(int argc, char** argv)
             VERIFY(project->tab_at(0)->url() == project_url);
             VERIFY(project->current_tab()->url() == project_notes_url);
             VERIFY(application->profiles().size() == 1);
+            VERIFY(space_button(*project, "Travel", "personal").text() == "🚀");
             choose_space_action(*project, "Travel", "personal");
             auto* travel = frame.active_workspace();
             VERIFY(travel && travel->profile_context().identifier() == "personal");
@@ -352,6 +357,16 @@ int main(int argc, char** argv)
             rename.trigger();
             QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
             VERIFY(space_button(second_work_space, "Project", "work").isChecked());
+            auto& change_emoji = current_space_action(second_work_space, "ModoChangeSpaceEmoji");
+            QTimer::singleShot(0, &second_work_space, [] {
+                auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                VERIFY(dialog && dialog->textValue() == "Automatic");
+                dialog->setTextValue("👩🏽‍💻");
+                dialog->accept();
+            });
+            change_emoji.trigger();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+            VERIFY(space_button(second_work_space, "Project", "work").text() == "👩🏽‍💻");
             VERIFY(frame.workspace_count() == 3);
             VERIFY(second_work_space.space_id() != work.space_id());
             VERIFY(&second_work_space.profile_context() == &work.profile_context());
@@ -384,9 +399,10 @@ int main(int argc, char** argv)
             VERIFY(application->switch_space(work, SpaceId::create(work.profile_context().identity())).is_error());
             VERIFY(frame.active_workspace() == &second_work_space);
 
-            create_space(second_work_space, "Travel", "personal");
+            create_space(second_work_space, "Travel", "personal", "🚀");
             auto* travel = frame.active_workspace();
             VERIFY(travel && &travel->profile_context() == &personal->profile_context());
+            VERIFY(space_button(*travel, "Travel", "personal").text() == "🚀");
             VERIFY(personal->current_tab() == personal_tab);
             create_space(*travel, "Discard");
             auto discard = QPointer<BrowserWindow>(frame.active_workspace());

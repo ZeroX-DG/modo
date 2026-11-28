@@ -1,0 +1,326 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 14:33:47 +1300
+Subject: [PATCH] Persist custom emojis for spaces
+
+---
+ .../Qt/TestSessionHistorySnapshotStorage.cpp  |  4 +-
+ Tests/UI/Qt/TestSessionStore.cpp              | 40 ++++++++++++-
+ UI/Qt/Application.cpp                         | 12 +++-
+ UI/Qt/Application.h                           |  3 +-
+ UI/Qt/SessionStore.cpp                        | 60 +++++++++++++++++--
+ UI/Qt/SessionStore.h                          |  4 +-
+ 6 files changed, 109 insertions(+), 14 deletions(-)
+
+diff --git a/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp b/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp
+index 9f5c3a59d32..eb4f2721f31 100644
+--- a/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp
++++ b/Tests/UI/Qt/TestSessionHistorySnapshotStorage.cpp
+@@ -616,7 +616,7 @@ TEST_CASE(snapshot_entries_saved_before_the_user_agent_initiated_column_load_as_
+     )#"sv));
+ 
+     auto migrated_statements = prepare_snapshot_tables(*database);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
+ 
+     auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, migrated_statements, 42, 0));
+     EXPECT_EQ(loaded.entries.size(), 1uz);
+@@ -654,7 +654,7 @@ TEST_CASE(snapshot_policy_containers_saved_before_the_insecure_requests_policy_l
+     )#"sv));
+ 
+     auto migrated_statements = prepare_snapshot_tables(*database);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
+ 
+     auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, migrated_statements, 27, 0));
+     auto const* container = loaded.entries[0].document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>();
+diff --git a/Tests/UI/Qt/TestSessionStore.cpp b/Tests/UI/Qt/TestSessionStore.cpp
+index 693ccaecf1a..773a1343f53 100644
+--- a/Tests/UI/Qt/TestSessionStore.cpp
++++ b/Tests/UI/Qt/TestSessionStore.cpp
+@@ -112,7 +112,7 @@ TEST_CASE(fresh_database_migrates_to_the_latest_schema)
+     for (auto table : { "Sessions"sv, "SessionTabs"sv, "SessionUsedSteps"sv, "SessionHistories"sv, "SessionNestedHistories"sv, "SessionEntries"sv, "SessionUpgradeInsecureNavigations"sv, "Spaces"sv })
+         EXPECT(TRY_OR_FAIL(database->table_exists(table)));
+ 
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
+ }
+ 
+ TEST_CASE(deleting_a_session_cascades_through_its_tabs)
+@@ -159,7 +159,7 @@ TEST_CASE(version_4_database_migrates_to_the_latest_schema)
+     rewind_sessions_schema_to_version_4(*database);
+ 
+     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
+     EXPECT(TRY_OR_FAIL(database->table_exists("SessionUpgradeInsecureNavigations"sv)));
+     EXPECT_EQ(select_i64(*database, "SELECT pinned FROM SessionTabs WHERE id = 2;"_string), 0);
+     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE id = 1 AND width IS NULL;"_string), 1);
+@@ -185,7 +185,7 @@ TEST_CASE(version_12_local_file_roots_migrate_to_held_local_file_content)
+     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 12 WHERE store = 'Sessions';"sv));
+ 
+     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
+     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
+     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://b.example/';"_string), 0);
+ }
+@@ -254,6 +254,40 @@ TEST_CASE(closing_a_spaces_window_keeps_its_session_available_and_pinned_recover
+     EXPECT_EQ(store->spaces().first().window_id, Optional<SessionWindowId> { restored->window_id });
+ }
+ 
++TEST_CASE(space_emoji_survives_catalog_loading_and_legacy_spaces_use_automatic_emoji)
++{
++    QTemporaryDir directory;
++    VERIFY(directory.isValid());
++    ByteString path(directory.path().toUtf8().constData());
++    auto database = TRY_OR_FAIL(Database::Database::create(path, "Sessions"sv, { .foreign_keys = Database::Database::ForeignKeys::Yes }));
++    TRY_OR_FAIL(SessionStore::migrate_schema(*database));
++    auto project = "d3425392-6952-49fa-9b47-d0a851129c55"sv;
++    {
++        auto store = TRY_OR_FAIL(SessionStore::create(*database));
++        TRY_OR_FAIL(store->create_space(TRY_OR_FAIL(String::from_utf8(project)), "Project"_string, "🌿"_string));
++        EXPECT(store->set_space_emoji(project, "Text"_string).is_error());
++        EXPECT(store->set_space_emoji(project, "🌿🌿"_string).is_error());
++        EXPECT(store->set_space_emoji(project, "1"_string).is_error());
++        TRY_OR_FAIL(store->set_space_emoji(project, "👩🏽‍💻"_string));
++        TRY_OR_FAIL(store->rename_space(project, "Work"_string));
++        auto catalog = TRY_OR_FAIL(SessionStore::read_space_catalog(path));
++        EXPECT_EQ(catalog.first().emoji, "👩🏽‍💻"_string);
++        EXPECT_EQ(catalog.first().name, "Work"_string);
++        TRY_OR_FAIL(store->set_space_emoji(project, {}));
++        EXPECT(store->find_space(project)->emoji.is_empty());
++    }
++
++    TRY_OR_FAIL(database->execute_raw("ALTER TABLE Spaces DROP COLUMN emoji;"sv));
++    TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 14 WHERE store = 'Sessions';"sv));
++    auto legacy_catalog = TRY_OR_FAIL(SessionStore::read_space_catalog(path));
++    EXPECT_EQ(legacy_catalog.first().name, "Work"_string);
++    EXPECT(legacy_catalog.first().emoji.is_empty());
++    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
++    TRY_OR_FAIL(SessionStore::migrate_schema(*database));
++    auto store = TRY_OR_FAIL(SessionStore::create(*database));
++    EXPECT(store->find_space(project)->emoji.is_empty());
++}
++
+ TEST_CASE(deleting_a_space_removes_its_session_only_after_the_database_commits)
+ {
+     auto database = create_session_database();
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index ee6c1e6e4ec..8e791f72c4f 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -1708,7 +1708,7 @@ ErrorOr<ProfileContext*> Application::load_space_profile(ByteString const& ident
+ #endif
+ }
+ 
+-ErrorOr<SpaceId> Application::create_space(BrowserWindow& origin, String name, ByteString const& profile_identity, ByteString const& profile_name)
++ErrorOr<SpaceId> Application::create_space(BrowserWindow& origin, String name, ByteString const& profile_identity, ByteString const& profile_name, String emoji)
+ {
+     if (is_quit_in_progress() || origin.profile_window().is_closing())
+         return Error::from_string_literal("The current window is closing");
+@@ -1716,7 +1716,7 @@ ErrorOr<SpaceId> Application::create_space(BrowserWindow& origin, String name, B
+     auto& session = context->session_store(origin.is_private());
+     TRY(session.ensure_default_space(String::from_utf8_with_replacement_character(context->identifier())));
+     auto id = SpaceId::create(context->identity());
+-    TRY(session.create_space(space_storage_key(id), move(name)));
++    TRY(session.create_space(space_storage_key(id), move(name), move(emoji)));
+     return id;
+ }
+ 
+@@ -1768,6 +1768,14 @@ ErrorOr<void> Application::rename_space(BrowserWindow& workspace, String name)
+     return workspace.session().rename_space(key.bytes_as_string_view(), move(name));
+ }
+ 
++ErrorOr<void> Application::set_space_emoji(BrowserWindow& workspace, String emoji)
++{
++    if (!workspace.space_id().has_value())
++        return Error::from_string_literal("This window does not belong to a space");
++    auto key = space_storage_key(*workspace.space_id());
++    return workspace.session().set_space_emoji(key.bytes_as_string_view(), move(emoji));
++}
++
+ void Application::delete_space(BrowserWindow& workspace, Function<void(ErrorOr<void>)> on_complete)
+ {
+     if (!workspace.space_id().has_value() || workspace.space_id()->uuid.isNull()) {
+diff --git a/UI/Qt/Application.h b/UI/Qt/Application.h
+index 9d5d6db1f1c..3ede58141c1 100644
+--- a/UI/Qt/Application.h
++++ b/UI/Qt/Application.h
+@@ -141,9 +141,10 @@ public:
+     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+     BrowserWindow& new_window(ProfileContext&, Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+     BrowserWindow& new_startup_window(Vector<URL::URL> const&, WindowConfiguration const&);
+-    ErrorOr<SpaceId> create_space(BrowserWindow& origin, String name, ByteString const& profile_identity, ByteString const& profile_name);
++    ErrorOr<SpaceId> create_space(BrowserWindow& origin, String name, ByteString const& profile_identity, ByteString const& profile_name, String emoji = {});
+     ErrorOr<BrowserWindow*> switch_space(BrowserWindow& origin, SpaceId const&, Optional<ByteString> const& profile_name = {});
+     ErrorOr<void> rename_space(BrowserWindow&, String name);
++    ErrorOr<void> set_space_emoji(BrowserWindow&, String emoji);
+     void delete_space(BrowserWindow&, Function<void(ErrorOr<void>)> on_complete);
+     WindowConfiguration configuration_for_new_window() const;
+     WindowConfiguration configuration_for_new_window(ProfileContext&) const;
+diff --git a/UI/Qt/SessionStore.cpp b/UI/Qt/SessionStore.cpp
+index aabc58c0483..1cc62b16b01 100644
+--- a/UI/Qt/SessionStore.cpp
++++ b/UI/Qt/SessionStore.cpp
+@@ -8,13 +8,18 @@
+ #include <AK/Checked.h>
+ #include <AK/NumericLimits.h>
+ #include <AK/QuickSort.h>
++#include <AK/Utf8View.h>
+ #include <LibCore/Timer.h>
+ #include <LibDatabase/ResultRow.h>
++#include <LibUnicode/CharacterTypes.h>
+ #include <LibURL/InternalURLs.h>
+ #include <LibURL/Parser.h>
+ #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
+ #include <LibWebView/HistoryDebug.h>
+ #include <UI/Qt/SessionStore.h>
++#include <UI/Qt/StringUtils.h>
++
++#include <QTextBoundaryFinder>
+ 
+ namespace Ladybird {
+ 
+@@ -32,8 +37,10 @@ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_VERSION = 11u;
+ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_ROOTS_VERSION = 12u;
+ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_AGAIN_VERSION = 13u;
+ static constexpr u32 SESSIONS_SCHEMA_SPACES_VERSION = 14u;
++static constexpr u32 SESSIONS_SCHEMA_SPACE_EMOJI_VERSION = 15u;
+ static constexpr size_t MAX_SPACE_NAME_BYTES = 1024;
+-static constexpr auto SELECT_SPACES = "SELECT id, name, sort_order, window_id FROM Spaces ORDER BY sort_order, id;"sv;
++static constexpr size_t MAX_SPACE_EMOJI_BYTES = 64;
++static constexpr auto SELECT_SPACES = "SELECT id, name, emoji, sort_order, window_id FROM Spaces ORDER BY sort_order, id;"sv;
+ 
+ // After this many unclean exits in a row, launch restore stops, so a session that crashes the browser doesn't restore
+ // into the same crash every time.
+@@ -348,6 +355,10 @@ ErrorOr<Database::MigrationOutcome> SessionStore::PersistedStorage::migrate_sche
+                 LIMIT 1;
+             )#"sv,
+         },
++        {
++            .version = SESSIONS_SCHEMA_SPACE_EMOJI_VERSION,
++            .sql = "ALTER TABLE Spaces ADD COLUMN emoji TEXT NOT NULL DEFAULT '';"sv,
++        },
+     });
+ 
+     return database.migrate("Sessions"sv, migrations, mode);
+@@ -398,7 +409,7 @@ ErrorOr<SessionStore::PersistedStorage> SessionStore::PersistedStorage::create(D
+     statements.select_lifecycle = TRY(database.prepare_statement("SELECT clean_exit, consecutive_unclean_exits, restart FROM SessionLifecycle WHERE id = 1;"sv));
+     statements.write_lifecycle = TRY(database.prepare_statement("INSERT INTO SessionLifecycle (id, clean_exit, consecutive_unclean_exits, restart) VALUES (1, :clean_exit, :consecutive_unclean_exits, :restart) ON CONFLICT (id) DO UPDATE SET clean_exit = excluded.clean_exit, consecutive_unclean_exits = excluded.consecutive_unclean_exits, restart = excluded.restart;"sv));
+     statements.read_spaces = TRY(database.prepare_statement(SELECT_SPACES));
+-    statements.write_space = TRY(database.prepare_statement("INSERT INTO Spaces (id, name, sort_order) VALUES (:id, :name, :sort_order) ON CONFLICT (id) DO UPDATE SET name = excluded.name;"sv));
++    statements.write_space = TRY(database.prepare_statement("INSERT INTO Spaces (id, name, emoji, sort_order) VALUES (:id, :name, :emoji, :sort_order) ON CONFLICT (id) DO UPDATE SET name = excluded.name, emoji = excluded.emoji;"sv));
+     statements.delete_space = TRY(database.prepare_statement("DELETE FROM Spaces WHERE id = :id;"sv));
+     statements.attach_space_window = TRY(database.prepare_statement("UPDATE Spaces SET window_id = :window_id WHERE id = :id;"sv));
+     statements.transfer_space_window = TRY(database.prepare_statement("UPDATE Spaces SET window_id = :to WHERE window_id = :from;"sv));
+@@ -803,6 +814,7 @@ ErrorOr<Vector<SessionSpace>> SessionStore::PersistedStorage::read_spaces(Databa
+             spaces.append({
+                 .id = TRY(row.read_text("id"sv, 36)),
+                 .name = TRY(row.read_text("name"sv, MAX_SPACE_NAME_BYTES)),
++                .emoji = TRY(row.read_text("emoji"sv, MAX_SPACE_EMOJI_BYTES)),
+                 .sort_order = TRY(row.read_integer<i64>("sort_order"sv)),
+                 .window_id = TRY(row.read_optional_integer<SessionWindowId>("window_id"sv)),
+             });
+@@ -816,7 +828,11 @@ ErrorOr<Vector<SessionSpace>> SessionStore::read_space_catalog(ByteString const&
+     auto database = TRY(Database::Database::open_read_only(profile_data_directory, "Sessions"sv));
+     if (!TRY(database->table_exists("Spaces"sv)))
+         return Vector<SessionSpace> {};
+-    return PersistedStorage::read_spaces(database, TRY(database->prepare_statement(SELECT_SPACES)));
++    auto version = TRY(database->schema_version("Sessions"sv));
++    auto query = version.value_or(0) < SESSIONS_SCHEMA_SPACE_EMOJI_VERSION
++        ? "SELECT id, name, '' AS emoji, sort_order, window_id FROM Spaces ORDER BY sort_order, id;"sv
++        : SELECT_SPACES;
++    return PersistedStorage::read_spaces(database, TRY(database->prepare_statement(query)));
+ }
+ 
+ ErrorOr<void> SessionStore::PersistedStorage::write_space(SessionSpace const& space)
+@@ -824,6 +840,7 @@ ErrorOr<void> SessionStore::PersistedStorage::write_space(SessionSpace const& sp
+     return database->try_execute_bound_statement(statements.write_space, [&](auto& bind) -> ErrorOr<void> {
+         TRY(bind("id"sv, space.id));
+         TRY(bind("name"sv, space.name));
++        TRY(bind("emoji"sv, space.emoji));
+         return bind("sort_order"sv, space.sort_order);
+     });
+ }
+@@ -1871,15 +1888,32 @@ ErrorOr<void> SessionStore::ensure_default_space(String name)
+     return {};
+ }
+ 
+-ErrorOr<void> SessionStore::create_space(String id, String name)
++static ErrorOr<void> validate_space_emoji(String const& emoji)
++{
++    if (emoji.is_empty())
++        return {};
++    if (emoji.bytes_as_string_view().length() <= MAX_SPACE_EMOJI_BYTES) {
++        auto text = qstring_from_ak_string(emoji.bytes_as_string_view());
++        QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, text);
++        auto first = *emoji.code_points().begin();
++        auto is_keycap_base = (first >= '0' && first <= '9') || first == '#' || first == '*';
++        if (boundaries.toNextBoundary() == text.size() && Unicode::code_point_has_emoji_property(first)
++            && (!is_keycap_base || text.endsWith(QChar(0x20e3))))
++            return {};
++    }
++    return Error::from_string_literal("Enter one emoji or leave the field blank for Automatic");
++}
++
++ErrorOr<void> SessionStore::create_space(String id, String name, String emoji)
+ {
+     if (id.bytes_as_string_view().length() != 36 || find_space(id.bytes_as_string_view()))
+         return Error::from_string_literal("Invalid or duplicate space ID");
+     TRY(validate_space_name(name, id.bytes_as_string_view()));
++    TRY(validate_space_emoji(emoji));
+     auto previous_order = m_spaces.is_empty() ? 0 : m_spaces.last().sort_order;
+     if (previous_order == NumericLimits<i64>::max())
+         return Error::from_string_literal("Space order is exhausted");
+-    SessionSpace space { .id = move(id), .name = move(name), .sort_order = previous_order + 1, .window_id = {} };
++    SessionSpace space { .id = move(id), .name = move(name), .emoji = move(emoji), .sort_order = previous_order + 1, .window_id = {} };
+     if (m_persisted_storage.has_value())
+         TRY(m_persisted_storage->write_space(space));
+     m_spaces.append(move(space));
+@@ -1913,6 +1947,22 @@ ErrorOr<void> SessionStore::rename_space(StringView id, String name)
+     return Error::from_string_literal("The space no longer exists");
+ }
+ 
++ErrorOr<void> SessionStore::set_space_emoji(StringView id, String emoji)
++{
++    TRY(validate_space_emoji(emoji));
++    for (auto& space : m_spaces) {
++        if (space.id != id)
++            continue;
++        auto updated = space;
++        updated.emoji = move(emoji);
++        if (m_persisted_storage.has_value())
++            TRY(m_persisted_storage->write_space(updated));
++        space.emoji = move(updated.emoji);
++        return {};
++    }
++    return Error::from_string_literal("The space no longer exists");
++}
++
+ ErrorOr<void> SessionStore::delete_space(StringView id)
+ {
+     if (id == default_space_id)
+diff --git a/UI/Qt/SessionStore.h b/UI/Qt/SessionStore.h
+index 63ae6a7b44d..19841319df6 100644
+--- a/UI/Qt/SessionStore.h
++++ b/UI/Qt/SessionStore.h
+@@ -95,6 +95,7 @@ struct RestoredSessionWindow {
+ struct SessionSpace {
+     String id;
+     String name;
++    String emoji {};
+     i64 sort_order { 0 };
+     Optional<SessionWindowId> window_id;
+ };
+@@ -165,8 +166,9 @@ public:
+     static constexpr auto default_space_id = "default"sv;
+     static ErrorOr<Vector<SessionSpace>> read_space_catalog(ByteString const& profile_data_directory);
+     ErrorOr<void> ensure_default_space(String name);
+-    ErrorOr<void> create_space(String id, String name);
++    ErrorOr<void> create_space(String id, String name, String emoji = {});
+     ErrorOr<void> rename_space(StringView id, String name);
++    ErrorOr<void> set_space_emoji(StringView id, String emoji);
+     ErrorOr<void> delete_space(StringView id);
+     Vector<SessionSpace> const& spaces() const { return m_spaces; }
+     SessionSpace const* find_space(StringView id) const;

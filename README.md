@@ -19,9 +19,10 @@ marks the current space, and hovering an emoji shows its space and profile
 names. Scroll over the row when the spaces do not all fit. Spaces in the same
 profile share sign-ins, bookmarks, history, and settings.
 
-Click **+** to start a space in the current profile or another existing profile.
-Right-click the active emoji to rename or delete that space. Each profile keeps
-a default space. Create a new profile by launching Modo with
+Click **+** to start a space in the current profile or another existing profile
+and choose its emoji. Right-click the active emoji to change it, rename the
+space, or delete it. Choose **Automatic** to use Modo’s assigned emoji. Each
+profile keeps a default space. Create a new profile by launching Modo with
 `--profile <name>`.
 
 ## Working on Ladybird
