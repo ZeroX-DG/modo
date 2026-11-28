@@ -718,6 +718,24 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional
 
     auto* tab = new Tab(profile_context(), this, hub_view_id);
 
+    // A page-created view may navigate after it opens. Adopt it in the pinned slot so
+    // the page and its pending navigation stay with the view.
+    if (parent_tab && parent_tab->is_pinned()) {
+        auto index = tab_index(parent_tab);
+        VERIFY(index >= 0);
+        tab->set_pinned(true);
+        if (auto session_tab_id = parent_tab->session_tab_id(); session_tab_id.has_value()) {
+            parent_tab->clear_session_tab_id();
+            // A new view may stay on its initial blank page, which does not report session history.
+            session().update_tab_state({ .tab_id = *session_tab_id, .history = {}, .url = URL::about_blank() });
+            tab->set_session_tab_id(*session_tab_id);
+        }
+        replace_tab(*parent_tab, *tab, index);
+        if (activate_tab == Web::HTML::ActivateTab::Yes)
+            m_tabs_container->set_current_tab(tab);
+        return *tab;
+    }
+
     // FIXME: Merge with other overload
     if (m_current_tab == nullptr) {
         set_current_tab(tab);
@@ -841,6 +859,10 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
     });
 
     tab->view().on_open_new_view = [this, tab](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
+        if (tab_index(tab) < 0) {
+            profile_context().hub_connection()->async_destroy_view(hub_view_id);
+            return;
+        }
         if (hints.popup) {
             auto cascaded_configuration = Application::the().configuration_for_new_window(profile_context());
             WindowConfiguration configuration {
@@ -1151,17 +1173,22 @@ void BrowserWindow::discard_tab(Tab& tab)
     };
     auto* discarded_tab = new Tab(profile_context(), this, AK::move(deferred_tab));
     discarded_tab->set_needs_attention(tab.needs_attention());
+    replace_tab(tab, *discarded_tab, index);
+}
+
+void BrowserWindow::replace_tab(Tab& tab, Tab& replacement, int index)
+{
     // Keep references from other tabs pointing to the replacement.
     for (int i = 0; i < m_tabs_container->count(); ++i) {
         if (auto* other_tab = m_tabs_container->tab(i))
-            other_tab->did_replace_tab(tab, *discarded_tab);
+            other_tab->did_replace_tab(tab, replacement);
     }
 
     uninitialize_tab(&tab);
-    m_tabs_container->replace_tab(index, discarded_tab);
-    initialize_tab(discarded_tab);
-    tab_title_changed(index, discarded_tab->title());
-    tab_favicon_changed(index, discarded_tab->favicon());
+    m_tabs_container->replace_tab(index, &replacement);
+    initialize_tab(&replacement);
+    tab_title_changed(index, replacement.title());
+    tab_favicon_changed(index, replacement.favicon());
     tab.deleteLater();
 }
 
@@ -1201,7 +1228,7 @@ void BrowserWindow::pin_tab(Tab& tab, Optional<int> pinned_index)
 
     auto pinned_count = pinned_tab_count();
     auto destination = clamp(pinned_index.value_or(pinned_count), 0, pinned_count);
-    m_tabs_container->set_tab_parent(&tab, nullptr);
+    m_tabs_container->detach_tab_from_tree(tab);
     index = tab_index(&tab);
     tab.set_pinned(true);
     if (index != destination)
@@ -1224,14 +1251,13 @@ void BrowserWindow::unpin_tab(Tab& tab)
 
 void BrowserWindow::pinned_state_changed(Tab& tab)
 {
-    m_tabs_container->set_tab_parent(&tab, nullptr);
     // A move already reported the new order, through the tab bar's tabMoved signal.
     if (auto session_tab_id = tab.session_tab_id(); session_tab_id.has_value()) {
         if (auto result = session().tab_pinned_changed(*session_tab_id, tab.is_pinned()); result.is_error())
             dbgln("Unable to record the tab's pin in the session store: {}", result.error());
     }
     update_tab_close_button(tab);
-    m_tabs_container->update_tab_layout();
+    m_tabs_container->refresh_tab_tree();
 }
 
 void BrowserWindow::activate_first_unpinned_tab()

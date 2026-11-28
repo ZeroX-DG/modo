@@ -3185,7 +3185,7 @@ QLabel#LadybirdTabPreviewURL {{
 
     bool TabBar::pinned_tabs_are_tiles() const
     {
-        return tab_layout() == TabLayout::Horizontal || (tab_layout() == TabLayout::VerticalExpanded && !m_pinned_tabs_in_rows && !m_tab_widget->pinned_tabs_have_children());
+        return tab_layout() == TabLayout::Horizontal || (tab_layout() == TabLayout::VerticalExpanded && !m_pinned_tabs_in_rows);
     }
 
     QRect TabBar::visual_tab_rect(int index) const
@@ -3965,14 +3965,9 @@ QLabel#LadybirdTabPreviewURL {{
         insert_tab(m_tab_bar->count(), widget, label);
     }
 
-    void TabWidget::set_tab_parent(Tab *child, Tab *parent)
+    void TabWidget::detach_tab_from_tree(Tab& tab)
     {
-        if (!child || index_of(child) < 0 || (parent && index_of(parent) < 0) || (parent && child->is_pinned()))
-            return;
-        if (!m_tab_tree.set_parent(child, parent))
-            return;
-        if (current_index() >= 0 && child == tab(current_index()))
-            m_tab_tree.reveal(child);
+        m_tab_tree.remove(&tab);
         refresh_tab_tree(true);
     }
 
@@ -3987,7 +3982,7 @@ QLabel#LadybirdTabPreviewURL {{
             for (int index = 0; index < count(); ++index)
                 tabs.push_back(tab(index));
             auto order = m_tab_tree.preorder(tabs);
-            // Pins retain their dedicated region, even when they own unpinned children.
+            // Pins retain their dedicated region.
             int destination = 0;
             for (bool pinned : {true, false})
             {
@@ -4044,16 +4039,6 @@ QLabel#LadybirdTabPreviewURL {{
     {
         if (entry && m_tab_tree.reveal(entry))
             refresh_tab_tree();
-    }
-
-    bool TabWidget::pinned_tabs_have_children() const
-    {
-        for (int index = 0; index < count() && tab(index)->is_pinned(); ++index)
-        {
-            if (m_tab_tree.has_children(tab(index)))
-                return true;
-        }
-        return false;
     }
 
     Vector<Tab *> TabWidget::tab_order_after_move(int from, int to) const
@@ -4126,7 +4111,7 @@ QLabel#LadybirdTabPreviewURL {{
             connect(widget, &Tab::loaded, this, did_load, Qt::SingleShotConnection);
         }
 
-        if (parent_tab && index_of(parent_tab) >= 0 && !widget->is_pinned())
+        if (parent_tab && index_of(parent_tab) >= 0 && !parent_tab->is_pinned() && !widget->is_pinned())
             m_tab_tree.set_parent(widget, parent_tab);
         m_stacked_widget->insertWidget(index, widget);
         m_tab_bar->insertTab(index, label);
@@ -4187,6 +4172,12 @@ QLabel#LadybirdTabPreviewURL {{
         m_tab_tree.replace(old_widget, widget);
         m_tab_bar->did_replace_tab(*old_widget, *widget);
         refresh_tab_tree();
+
+        if (index == current_index()) {
+            m_toolbar->bind(widget);
+            m_bookmarks_bar->bind(widget);
+            emit current_tab_changed(index);
+        }
 
         m_tab_bar->update();
         m_tab_bar->update_loading_ring_animation();

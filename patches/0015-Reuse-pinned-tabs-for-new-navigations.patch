@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Modo Patch Series <patches@modo.invalid>
+Date: Sat, 28 Nov 2026 14:59:17 +1300
+Subject: [PATCH] Reuse pinned tabs for new navigations
+
+---
+ UI/Qt/Application.cpp | 31 ++++++++++++++++++++++---------
+ 1 file changed, 22 insertions(+), 9 deletions(-)
+
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index 8e791f72c4f..17f20208ba4 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -2798,6 +2798,19 @@ static Tab* source_tab_for_new_tab(BrowserWindow& window, Optional<u64> source_v
+     return view ? window.tab_for_view(*view) : nullptr;
+ }
+ 
++static Tab& tab_for_new_navigation(BrowserWindow& window, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id)
++{
++    auto* source_tab = source_tab_for_new_tab(window, source_view_id);
++    if (source_view_id.has_value() && source_tab && source_tab->is_pinned()) {
++        if (activate_tab == Web::HTML::ActivateTab::Yes)
++            window.activate_tab(window.tab_index(source_tab));
++        return *source_tab;
++    }
++
++    auto location = source_tab ? BrowserWindow::TabLocation::after_tab(*source_tab) : BrowserWindow::TabLocation::end();
++    return window.create_new_tab(activate_tab, location);
++}
++
+ void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab)
+ {
+     return open_view_in_new_tab(profile_context(), view_id, source_view_id, is_private, activate_tab);
+@@ -2805,10 +2818,14 @@ void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id
+ 
+ void Application::open_view_in_new_tab(ProfileContext& context, u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab)
+ {
+-    if (auto* window = window_for_new_tab(context, source_view_id, is_private))
+-        window->create_new_tab(activate_tab, view_id, source_tab_for_new_tab(*window, source_view_id));
+-    else
++    if (auto* window = window_for_new_tab(context, source_view_id, is_private)) {
++        auto* source_tab = source_tab_for_new_tab(*window, source_view_id);
++        if (!source_view_id.has_value() && source_tab && source_tab->is_pinned())
++            source_tab = nullptr;
++        window->create_new_tab(activate_tab, view_id, source_tab);
++    } else {
+         new_window(context, {}, configuration_for_new_window(context), BrowserWindow::IsPopupWindow::No, is_private, view_id);
++    }
+ }
+ 
+ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) const
+@@ -2824,9 +2841,7 @@ void Application::open_url_in_new_tab(ProfileContext& context, URL::URL const& u
+         return;
+     }
+ 
+-    auto* source_tab = source_tab_for_new_tab(*window, source_view_id);
+-    auto location = source_tab ? BrowserWindow::TabLocation::after_tab(*source_tab) : BrowserWindow::TabLocation::end();
+-    window->new_tab_from_url(url, activate_tab, location);
++    tab_for_new_navigation(*window, activate_tab, source_view_id).navigate(url);
+ }
+ 
+ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
+@@ -2885,9 +2900,7 @@ void Application::open_navigation_in_new_tab(ProfileContext& context, Web::HTML:
+         return;
+     }
+ 
+-    auto* source_tab = source_tab_for_new_tab(*window, source_view_id);
+-    auto location = source_tab ? BrowserWindow::TabLocation::after_tab(*source_tab) : BrowserWindow::TabLocation::end();
+-    auto& tab = window->create_new_tab(activate_tab, location);
++    auto& tab = tab_for_new_navigation(*window, activate_tab, source_view_id);
+     tab.view().load(move(navigation));
+ }
+ 

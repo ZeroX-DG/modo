@@ -114,6 +114,24 @@ static void confirm_delete_space(BrowserWindow& workspace, bool confirm)
     action.trigger();
 }
 
+static void wait_for_tab_url(BrowserWindow& workspace, URL::URL const& url)
+{
+    auto is_loaded = [&] { return workspace.current_tab()->url() == url && !workspace.current_tab()->view().is_loading(); };
+    if (is_loaded())
+        return;
+
+    QEventLoop loop;
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+        if (is_loaded())
+            loop.quit();
+    });
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    poll.start(10);
+    loop.exec();
+    VERIFY(is_loaded());
+}
+
 // Run with isolated XDG directories; the two profiles are created by the Python runner.
 int main(int argc, char** argv)
 {
@@ -375,8 +393,33 @@ int main(int argc, char** argv)
             VERIFY(second_work_space.tab_count() == 1);
             auto* second_work_tab = second_work_space.current_tab();
             VERIFY(second_work_tab && second_work_tab != original_tab);
-            second_work_tab->navigate(project_url);
+            auto& child = second_work_space.new_tab_from_url(blank, Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::after_tab(*second_work_tab));
+            VERIFY(second_work_space.tab_widget().tab_parent(&child) == second_work_tab);
             second_work_space.pin_tab(*second_work_tab);
+            VERIFY(!second_work_space.tab_widget().tab_parent(&child));
+            VERIFY(second_work_space.tab_widget().visible_unpinned_tab_count() == 1);
+            second_work_space.close_tab_without_keeping_it(second_work_space.tab_index(&child));
+            auto session_tab_id = second_work_tab->session_tab_id();
+            VERIFY(session_tab_id.has_value());
+            auto link_page = URL::Parser::basic_parse("data:text/html,<a style='position:fixed;inset:0' target=_blank href='about:blank%23opened'>Open</a>"sv).release_value();
+            auto opened_url = URL::Parser::basic_parse("about:blank#opened"sv).release_value();
+            second_work_tab->view().open_url_in_new_tab(link_page, Web::HTML::ActivateTab::Yes);
+            wait_for_tab_url(second_work_space, link_page);
+            VERIFY(second_work_space.current_tab() == second_work_tab);
+            VERIFY(second_work_space.tab_count() == 1);
+
+            auto& pinned_view = second_work_tab->view();
+            auto position = pinned_view.rect().center();
+            auto global_position = pinned_view.mapToGlobal(position);
+            QMouseEvent press(QEvent::MouseButtonPress, position, global_position, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&pinned_view, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, position, global_position, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&pinned_view, &release);
+            wait_for_tab_url(second_work_space, opened_url);
+            VERIFY(second_work_space.tab_count() == 1 && second_work_space.pinned_tab_count() == 1);
+            VERIFY(second_work_space.current_tab() == second_work_space.tab_at(0));
+            VERIFY(second_work_space.current_tab()->session_tab_id() == session_tab_id);
+            second_work_space.current_tab()->navigate(project_url);
             second_work_space.new_tab_from_url(project_notes_url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
             auto* notes_tab = second_work_space.current_tab();
 

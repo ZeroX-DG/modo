@@ -353,7 +353,8 @@ namespace Ladybird
         void remove_tab(int index);
         Tab *take_tab(int index);
 
-        void set_tab_parent(Tab *, Tab *);
+        void detach_tab_from_tree(Tab&);
+        void refresh_tab_tree(bool reorder = false);
         Tab *tab_parent(Tab *tab) const { return m_tab_tree.parent(tab); }
         bool tab_has_children(Tab *tab) const { return m_tab_tree.has_children(tab); }
         bool tab_tree_collapsed(Tab *tab) const { return m_tab_tree.collapsed(tab); }
@@ -363,7 +364,6 @@ namespace Ladybird
         int tab_at_tree_row(int row) const;
         void toggle_tab_tree(Tab *);
         void reveal_tab(Tab *);
-        bool pinned_tabs_have_children() const;
         Vector<Tab *> tab_order_after_move(int from, int to) const;
 
         int count() const { return m_tab_bar->count(); }
@@ -424,7 +424,6 @@ namespace Ladybird
     private:
         friend class TabBar;
 
-        void refresh_tab_tree(bool reorder = false);
         Modo::TabTree<Tab *> m_tab_tree;
         Vector<Tab *> m_visible_unpinned_tabs;
         QHash<Tab *, int> m_tree_rows;

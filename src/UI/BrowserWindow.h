@@ -362,6 +362,7 @@ private:
     void update_chrome_style();
 
     int constrain_insertion_index(int index, bool pinned) const;
+    void replace_tab(Tab&, Tab& replacement, int index);
     void pinned_state_changed(Tab&);
     TabBarButton* create_tab_close_button(Tab&);
     void update_tab_close_button(Tab&);

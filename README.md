@@ -10,9 +10,10 @@ list reveals its ancestors.
 
 Closing a parent keeps its children open at the next level up. Dragging a tab
 within the sidebar moves its branch and makes it a root. Moving it to another
-window leaves its children in the original window. Pinned parents display as
-rows so their children can be collapsed. Tree relationships currently last for
-the lifetime of the window; restored sessions start with a flat list.
+window leaves its children in the original window. When a page in a pinned tab
+opens a new tab, its destination opens in the pinned slot. Tree relationships
+currently last for the lifetime of the window; restored sessions start with a
+flat list.
 
 Click an emoji at the bottom of the sidebar to switch spaces. A shaded button
 marks the current space, and hovering an emoji shows its space and profile
