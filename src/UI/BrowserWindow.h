@@ -386,6 +386,7 @@ private:
     ProfileWindow& m_profile_window;
     Optional<SpaceId> const m_space_id;
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
+    Optional<SessionWindowId> m_session_window_id;
 
     TabWidget* m_tabs_container { nullptr };
     Tab* m_current_tab { nullptr };
@@ -404,7 +405,6 @@ private:
 
     IsPopupWindow m_is_popup_window { IsPopupWindow::No };
 
-    Optional<SessionWindowId> m_session_window_id;
     size_t m_failed_download_count { 0 };
     size_t m_acknowledged_failed_download_count { 0 };
     Optional<i64> m_window_close_active_tab_index;

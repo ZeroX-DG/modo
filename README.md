@@ -14,14 +14,15 @@ window leaves its children in the original window. Pinned parents display as
 rows so their children can be collapsed. Tree relationships currently last for
 the lifetime of the window; restored sessions start with a flat list.
 
-The sidebar's profile switcher sits at the bottom of the tab bar as a horizontal
-row of colored circles. Hover a circle to see its profile name. The current
-profile has an outer ring; click another circle to switch profiles in the same
-window. Scroll over the row when the circles do not all fit. The collapsed rail
-shows the current profile's circle. The list refreshes automatically. Create a
-profile by launching Ladybird with `--profile <name>`.
-Custom-path and temporary profiles appear as the current profile when in use;
-they are not registered for discovery in other windows.
+Click an emoji at the bottom of the sidebar to switch spaces. A shaded button
+marks the current space, and hovering an emoji shows its space and profile
+names. Scroll over the row when the spaces do not all fit. Spaces in the same
+profile share sign-ins, bookmarks, history, and settings.
+
+Click **+** to start a space in the current profile or another existing profile.
+Right-click the active emoji to rename or delete that space. Each profile keeps
+a default space. Create a new profile by launching Modo with
+`--profile <name>`.
 
 ## Working on Ladybird
 

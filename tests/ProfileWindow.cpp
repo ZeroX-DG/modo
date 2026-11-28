@@ -13,14 +13,103 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QEventLoop>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QPointer>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
 
 #include <signal.h>
 
 using namespace Ladybird;
+
+static QToolButton& space_button(BrowserWindow& workspace, QString const& name, QString const& profile)
+{
+    for (auto* button : workspace.findChildren<QToolButton*>("ModoSpaceEmoji")) {
+        if (button->property("spaceName").toString() == name && button->property("spaceProfile").toString() == profile)
+            return *button;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static QToolButton& add_space_button(BrowserWindow& workspace)
+{
+    auto* button = workspace.findChild<QToolButton*>("ModoNewSpace");
+    VERIFY(button);
+    return *button;
+}
+
+static QAction& current_space_action(BrowserWindow& workspace, QString const& name)
+{
+    for (auto* button : workspace.findChildren<QToolButton*>("ModoSpaceEmoji")) {
+        if (!button->isChecked())
+            continue;
+        for (auto* action : button->findChildren<QAction*>()) {
+            if (action->objectName() == name)
+                return *action;
+        }
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static void choose_space_action(BrowserWindow& workspace, QString const& name, QString const& profile)
+{
+    auto& button = space_button(workspace, name, profile);
+    VERIFY(button.isVisible());
+    VERIFY(!button.text().isEmpty() && button.text() != name);
+    VERIFY(!button.menu());
+    button.click();
+}
+
+static void create_space(BrowserWindow& workspace, QString const& title, QString const& target_profile = {})
+{
+    auto& button = add_space_button(workspace);
+    VERIFY(button.isVisible());
+    QTimer::singleShot(0, &workspace, [&, target_profile] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        VERIFY(dialog);
+        auto* name = dialog->findChild<QLineEdit*>("ModoNewSpaceName");
+        auto* profile = dialog->findChild<QComboBox*>("ModoNewSpaceProfile");
+        VERIFY(name && profile);
+        VERIFY(profile->currentText() == qstring_from_ak_string(workspace.profile_context().identifier()));
+        if (!target_profile.isEmpty()) {
+            auto index = profile->findText(target_profile);
+            VERIFY(index >= 0);
+            profile->setCurrentIndex(index);
+        }
+        name->setText(title);
+        dialog->accept();
+    });
+    button.click();
+}
+
+static void confirm_delete_space(BrowserWindow& workspace, bool confirm)
+{
+    auto& action = current_space_action(workspace, "ModoDeleteSpace");
+    QTimer::singleShot(0, &workspace, [confirm] {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        VERIFY(dialog);
+        if (!confirm) {
+            dialog->button(QMessageBox::Cancel)->click();
+            return;
+        }
+        for (auto* button : dialog->buttons()) {
+            if (dialog->buttonRole(button) == QMessageBox::DestructiveRole) {
+                button->click();
+                return;
+            }
+        }
+        VERIFY_NOT_REACHED();
+    });
+    action.trigger();
+}
 
 // Run with isolated XDG directories; the two profiles are created by the Python runner.
 int main(int argc, char** argv)
@@ -44,9 +133,9 @@ int main(int argc, char** argv)
         auto const& spaces = work->session().spaces();
         VERIFY(spaces.size() == 2);
         VERIFY(spaces[0].name == "work"sv && spaces[1].name == "Project"sv);
-        auto project_id = QUuid::fromString(qstring_from_ak_string(spaces[1].id.bytes_as_string_view()));
-        VERIFY(!project_id.isNull());
-        auto* project = MUST(application->switch_space(*work, { work->profile_context().identity(), project_id }));
+        choose_space_action(*work, "Project", "work");
+        auto* project = frame.active_workspace();
+        VERIFY(project && project != work);
         VERIFY(&project->profile_window() == &frame);
         VERIFY(frame.active_workspace() == project);
         VERIFY(project->tab_count() == 2 && project->pinned_tab_count() == 1);
@@ -54,10 +143,16 @@ int main(int argc, char** argv)
         QTimer::singleShot(1500, &frame, [&, project] {
             VERIFY(project->tab_at(0)->url() == project_url);
             VERIFY(project->current_tab()->url() == project_notes_url);
-            MUST(application->switch_profile(*project, "personal"sv, ak_byte_string_from_qstring(qEnvironmentVariable("MODO_PROFILE_WINDOW_PERSONAL_ID"))));
+            VERIFY(application->profiles().size() == 1);
+            choose_space_action(*project, "Travel", "personal");
+            auto* travel = frame.active_workspace();
+            VERIFY(travel && travel->profile_context().identifier() == "personal");
+            VERIFY(travel->tab_count() == 1);
+            VERIFY(application->profiles().size() == 2);
+            choose_space_action(*travel, "personal", "personal");
             VERIFY(frame.active_workspace()->profile_context().identifier() == "personal");
             VERIFY(frame.active_workspace()->tab_count() == 2);
-            VERIFY(frame.workspace_count() == 3);
+            VERIFY(frame.workspace_count() == 4);
             QTimer::singleShot(1500, &frame, [&] {
                 outln("PASS: Work and Personal restore independently, and the Project space restores on selection");
                 application->quit();
@@ -87,29 +182,18 @@ int main(int argc, char** argv)
         VERIFY(frame.winId() == native_id);
     };
     auto click_profile = [](BrowserWindow& workspace, QString const& name) {
-        for (auto* button : workspace.findChildren<QToolButton*>()) {
-            if (button->isVisible() && button->toolTip() == name) {
-                button->click();
-                return;
-            }
-        }
-        VERIFY_NOT_REACHED();
+        choose_space_action(workspace, name, name);
     };
     auto check_profile_order = [](BrowserWindow& workspace, bool personal_is_current) {
-        QToolButton* personal = nullptr;
-        QToolButton* work = nullptr;
-        for (auto* button : workspace.findChildren<QToolButton*>()) {
-            if (!button->isVisible())
-                continue;
-            if (button->toolTip() == "personal")
-                personal = button;
-            else if (button->toolTip() == "work")
-                work = button;
+        auto& personal = space_button(workspace, "personal", "personal");
+        auto& work = space_button(workspace, "work", "work");
+        VERIFY(personal.mapTo(&workspace, QPoint()).x() < work.mapTo(&workspace, QPoint()).x());
+        VERIFY(personal.isChecked() == personal_is_current);
+        VERIFY(work.isChecked() != personal_is_current);
+        for (auto* button : { &personal, &work }) {
+            for (auto* action : button->findChildren<QAction*>())
+                VERIFY(action->objectName() != "ModoDeleteSpace");
         }
-        VERIFY(personal && work);
-        VERIFY(personal->mapTo(&workspace, QPoint()).x() < work->mapTo(&workspace, QPoint()).x());
-        VERIFY(personal->isChecked() == personal_is_current);
-        VERIFY(work->isChecked() != personal_is_current);
     };
     auto sidebar_width = [](BrowserWindow& workspace) {
         auto* sidebar = workspace.findChild<QWidget*>("LadybirdVerticalTabBar");
@@ -255,12 +339,21 @@ int main(int argc, char** argv)
                 VERIFY(frame.grab().save(snapshot));
 
             click_profile(*personal, "work");
-            auto second_work_id = MUST(application->create_space(work, "Project"_string));
-            auto& second_work_space = *MUST(application->switch_space(work, second_work_id));
-            VERIFY(frame.active_workspace() == &second_work_space);
+            create_space(work, "Draft");
+            auto& second_work_space = *frame.active_workspace();
+            VERIFY(&second_work_space != &work);
+            auto& rename = current_space_action(second_work_space, "ModoRenameSpace");
+            QTimer::singleShot(0, &second_work_space, [] {
+                auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                VERIFY(dialog && dialog->textValue() == "Draft");
+                dialog->setTextValue("Project");
+                dialog->accept();
+            });
+            rename.trigger();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+            VERIFY(space_button(second_work_space, "Project", "work").isChecked());
             VERIFY(frame.workspace_count() == 3);
             VERIFY(second_work_space.space_id() != work.space_id());
-            VERIFY(second_work_space.space_id() == second_work_id);
             VERIFY(&second_work_space.profile_context() == &work.profile_context());
             VERIFY(second_work_space.session_window_id().has_value());
             VERIFY(second_work_space.session_window_id() != work.session_window_id());
@@ -277,18 +370,37 @@ int main(int argc, char** argv)
             VERIFY(work.tab_count() == 2);
             VERIFY(work.current_tab() == original_tab);
             VERIFY(&work.current_tab()->view() == original_view);
-            VERIFY(MUST(application->switch_space(work, second_work_id)) == &second_work_space);
+            work.tab_widget().set_vertical_tabs_expanded(false);
+            QEventLoop collapse_animation;
+            QTimer::singleShot(350, &collapse_animation, &QEventLoop::quit);
+            collapse_animation.exec();
+            VERIFY(!add_space_button(work).isVisible());
+            auto* strip = work.findChild<QScrollArea*>("ModoSpaceStrip");
+            VERIFY(strip && strip->horizontalScrollBar()->maximum() > 0);
+            choose_space_action(work, "Project", "work");
             VERIFY(frame.active_workspace() == &second_work_space);
+            work.tab_widget().set_vertical_tabs_expanded(true);
             VERIFY(second_work_space.current_tab() == notes_tab);
             VERIFY(application->switch_space(work, SpaceId::create(work.profile_context().identity())).is_error());
             VERIFY(frame.active_workspace() == &second_work_space);
 
-            click_profile(second_work_space, "personal");
-            VERIFY(frame.active_workspace() == personal);
+            create_space(second_work_space, "Travel", "personal");
+            auto* travel = frame.active_workspace();
+            VERIFY(travel && &travel->profile_context() == &personal->profile_context());
             VERIFY(personal->current_tab() == personal_tab);
+            create_space(*travel, "Discard");
+            auto discard = QPointer<BrowserWindow>(frame.active_workspace());
+            VERIFY(discard && discard != travel);
+            auto discard_id = *discard->space_id();
+            confirm_delete_space(*discard, false);
+            VERIFY(frame.active_workspace() == discard);
+            confirm_delete_space(*discard, true);
             check_frame();
-            outln("PASS: two Work spaces share a profile and preserve their tabs while switching with Personal in one native window");
-            QTimer::singleShot(1500, &frame, [&] {
+            QTimer::singleShot(1500, &frame, [&, discard, discard_id] {
+                VERIFY(!discard);
+                VERIFY(frame.workspace_count() == 4);
+                VERIFY(application->switch_space(*frame.active_workspace(), discard_id).is_error());
+                outln("PASS: the emoji strip switches spaces and supports management across profiles in one native window");
                 if (qEnvironmentVariableIsSet("MODO_PROFILE_WINDOW_SIGNAL_SHUTDOWN"))
                     raise(SIGTERM);
                 else

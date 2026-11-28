@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 14:23:47 +1300
+Subject: [PATCH] Remove space strip button outlines
+
+---
+ UI/Qt/ChromeStyle.cpp | 9 ++-------
+ 1 file changed, 2 insertions(+), 7 deletions(-)
+
+diff --git a/UI/Qt/ChromeStyle.cpp b/UI/Qt/ChromeStyle.cpp
+index 476d679023c..ef44756af99 100644
+--- a/UI/Qt/ChromeStyle.cpp
++++ b/UI/Qt/ChromeStyle.cpp
+@@ -1174,7 +1174,7 @@ QToolButton#ModoSpaceEmoji,
+ QToolButton#ModoNewSpace {{
+     color: {4};
+     background: transparent;
+-    border: 1px solid transparent;
++    border: 0;
+     border-radius: 8px;
+     padding: 0;
+ }}
+@@ -1184,14 +1184,9 @@ QToolButton#ModoSpaceEmoji:focus,
+ QToolButton#ModoNewSpace:hover,
+ QToolButton#ModoNewSpace:focus {{
+     background: {1};
+-    border-color: {3};
+-}}
+-
+-QToolButton#ModoSpaceEmoji:checked {{
+-    background: {1};
+-    border-color: {4};
+ }}
+ 
++QToolButton#ModoSpaceEmoji:checked,
+ QToolButton#ModoSpaceEmoji:pressed,
+ QToolButton#ModoNewSpace:pressed {{
+     background: {2};

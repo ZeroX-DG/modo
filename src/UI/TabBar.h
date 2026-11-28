@@ -60,7 +60,7 @@ namespace Ladybird
     class AllTabsPopover;
     class BrowserWindow;
     class LadybirdButton;
-    class ProfileSwitcher;
+    class SpaceSwitcher;
     class ProfileWindow;
 
     class TabBarButton;
@@ -491,7 +491,7 @@ namespace Ladybird
         AllTabsPopover *m_all_tabs_popover{nullptr};
         bool m_all_tabs_entries_update_is_pending{false};
         Vector<SessionWindowId> m_recently_closed_unit_ids;
-        ProfileSwitcher *m_profile_switcher{nullptr};
+        SpaceSwitcher *m_space_switcher{nullptr};
         // The session heading and all-tabs button above New Tab.
         QWidget *m_session_tabs_header{nullptr};
         QLabel *m_session_tabs_label{nullptr};

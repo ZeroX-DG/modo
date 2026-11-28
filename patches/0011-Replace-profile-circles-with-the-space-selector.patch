@@ -1,0 +1,481 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ZeroX-DG <viethungax@gmail.com>
+Date: Sat, 28 Nov 2026 12:56:23 +1300
+Subject: [PATCH] Replace profile circles with the space selector
+
+---
+ Libraries/LibDatabase/Database.cpp | 12 ++++
+ Libraries/LibDatabase/Database.h   |  1 +
+ Tests/UI/Qt/TestSessionStore.cpp   | 28 +++++++++
+ UI/Qt/Application.cpp              | 93 +++++++++++++++++++++++-------
+ UI/Qt/Application.h                |  8 ++-
+ UI/Qt/CMakeLists.txt               |  2 +-
+ UI/Qt/ChromeStyle.cpp              | 23 ++++++++
+ UI/Qt/SessionStore.cpp             | 84 ++++++++++++++++++++++++---
+ UI/Qt/SessionStore.h               |  8 ++-
+ 9 files changed, 225 insertions(+), 34 deletions(-)
+
+diff --git a/Libraries/LibDatabase/Database.cpp b/Libraries/LibDatabase/Database.cpp
+index 2e458bcdaca..a8ab562aeea 100644
+--- a/Libraries/LibDatabase/Database.cpp
++++ b/Libraries/LibDatabase/Database.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <AK/ByteBuffer.h>
+ #include <AK/ByteString.h>
++#include <AK/ScopeGuard.h>
+ #include <AK/String.h>
+ #include <AK/Time.h>
+ #include <AK/Utf16String.h>
+@@ -78,6 +79,17 @@ ErrorOr<NonnullRefPtr<Database>> Database::create(ByteString const& directory, S
+     return create(sql_database, options, database_path);
+ }
+ 
++ErrorOr<NonnullRefPtr<Database>> Database::open_read_only(ByteString const& directory, StringView name)
++{
++    LexicalPath database_path { ByteString::formatted("{}/{}.db", directory, name) };
++    sqlite3* sql_database { nullptr };
++    ArmedScopeGuard close_on_failure = [&] { sqlite3_close(sql_database); };
++    SQL_TRY(sqlite3_open_v2(database_path.string().characters(), &sql_database, SQLITE_OPEN_READONLY, nullptr));
++    auto database = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) Database(sql_database, move(database_path))));
++    close_on_failure.disarm();
++    return database;
++}
++
+ ErrorOr<NonnullRefPtr<Database>> Database::create(sqlite3* sql_database, Options options, Optional<LexicalPath> database_path)
+ {
+     auto database = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) Database(sql_database, move(database_path))));
+diff --git a/Libraries/LibDatabase/Database.h b/Libraries/LibDatabase/Database.h
+index f5bf2b73034..f2150d7c6c3 100644
+--- a/Libraries/LibDatabase/Database.h
++++ b/Libraries/LibDatabase/Database.h
+@@ -102,6 +102,7 @@ public:
+     static ErrorOr<NonnullRefPtr<Database>> create_memory_backed() { return create_memory_backed(Options {}); }
+     static ErrorOr<NonnullRefPtr<Database>> create(ByteString const& directory, StringView name, Options);
+     static ErrorOr<NonnullRefPtr<Database>> create(ByteString const& directory, StringView name) { return create(directory, name, Options {}); }
++    static ErrorOr<NonnullRefPtr<Database>> open_read_only(ByteString const& directory, StringView name);
+     ~Database();
+ 
+     using OnResult = Function<ErrorOr<void>(StatementID)>;
+diff --git a/Tests/UI/Qt/TestSessionStore.cpp b/Tests/UI/Qt/TestSessionStore.cpp
+index 5136cfcb3f2..693ccaecf1a 100644
+--- a/Tests/UI/Qt/TestSessionStore.cpp
++++ b/Tests/UI/Qt/TestSessionStore.cpp
+@@ -254,6 +254,34 @@ TEST_CASE(closing_a_spaces_window_keeps_its_session_available_and_pinned_recover
+     EXPECT_EQ(store->spaces().first().window_id, Optional<SessionWindowId> { restored->window_id });
+ }
+ 
++TEST_CASE(deleting_a_space_removes_its_session_only_after_the_database_commits)
++{
++    auto database = create_session_database();
++    auto store = TRY_OR_FAIL(SessionStore::create(*database));
++    auto project = "d3425392-6952-49fa-9b47-d0a851129c55"sv;
++    TRY_OR_FAIL(store->ensure_default_space("Work"_string));
++    TRY_OR_FAIL(store->create_space(TRY_OR_FAIL(String::from_utf8(project)), "Draft"_string));
++    EXPECT(store->rename_space(project, "Work"_string).is_error());
++    TRY_OR_FAIL(store->rename_space(project, "Project"_string));
++    auto window = TRY_OR_FAIL(store->window_opened(project));
++    open_tab(*store, window, "https://project.example/"sv);
++    TRY_OR_FAIL(store->window_closing({ .window_id = window, .closed_at = UnixDateTime::now() }));
++
++    TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER reject_session_delete BEFORE DELETE ON Sessions BEGIN SELECT RAISE(ABORT, 'test'); END;"sv));
++    EXPECT(store->delete_space(project).is_error());
++    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Spaces WHERE name = 'Project';"_string), 1);
++    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM SessionTabs;"_string), 1);
++    EXPECT(store->find_space(project));
++
++    TRY_OR_FAIL(database->execute_raw("DROP TRIGGER reject_session_delete;"sv));
++    TRY_OR_FAIL(store->delete_space(project));
++    EXPECT(!store->find_space(project));
++    EXPECT(!store->take_space_session(project).has_value());
++    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM SessionTabs;"_string), 0);
++    EXPECT(store->delete_space(SessionStore::default_space_id).is_error());
++    EXPECT_EQ(store->spaces().size(), 1u);
++}
++
+ TEST_CASE(pushed_tab_state_flushes_to_rows)
+ {
+     auto database = create_session_database();
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index c54f8b74ae1..ee6c1e6e4ec 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -1690,22 +1690,42 @@ static String space_storage_key(SpaceId const& id)
+     return id.uuid.isNull() ? "default"_string : ak_string_from_qstring(id.uuid.toString(QUuid::WithoutBraces));
+ }
+ 
+-ErrorOr<SpaceId> Application::create_space(BrowserWindow& origin, String name)
++ErrorOr<ProfileContext*> Application::load_space_profile(ByteString const& identity, Optional<ByteString> const& name)
+ {
+-    auto id = SpaceId::create(origin.profile_context().identity());
+-    TRY(origin.session().create_space(space_storage_key(id), move(name)));
+-    return id;
++    if (auto* context = m_profiles.find(identity))
++        return context;
++#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
++    if (name.has_value()) {
++        TRY(connect_to_hub(m_arguments_for_qt, name));
++        if (auto* context = m_profiles.find(identity))
++            return context;
++        return Error::from_string_literal("The profile returned an unexpected identity");
++    }
++    return Error::from_string_literal("The space's profile is unavailable");
++#else
++    (void)name;
++    return Error::from_string_literal("Switching profiles requires the separate Hub process build");
++#endif
+ }
+ 
+-ErrorOr<BrowserWindow*> Application::switch_space(BrowserWindow& origin, SpaceId const& space_id)
++ErrorOr<SpaceId> Application::create_space(BrowserWindow& origin, String name, ByteString const& profile_identity, ByteString const& profile_name)
+ {
+-    auto* context = m_profiles.find(space_id.profile_identity);
+-    if (!context)
+-        return Error::from_string_literal("The space's profile is unavailable");
++    if (is_quit_in_progress() || origin.profile_window().is_closing())
++        return Error::from_string_literal("The current window is closing");
++    auto* context = TRY(load_space_profile(profile_identity, profile_name));
++    auto& session = context->session_store(origin.is_private());
++    TRY(session.ensure_default_space(String::from_utf8_with_replacement_character(context->identifier())));
++    auto id = SpaceId::create(context->identity());
++    TRY(session.create_space(space_storage_key(id), move(name)));
++    return id;
++}
+ 
++ErrorOr<BrowserWindow*> Application::switch_space(BrowserWindow& origin, SpaceId const& space_id, Optional<ByteString> const& profile_name)
++{
+     auto& frame = origin.profile_window();
+-    if (frame.is_closing())
++    if (is_quit_in_progress() || frame.is_closing())
+         return Error::from_string_literal("The current window is closing");
++    auto* context = TRY(load_space_profile(space_id.profile_identity, profile_name));
+     if (auto* workspace = frame.workspace_for(space_id)) {
+         frame.activate_workspace(*workspace);
+         return workspace;
+@@ -1740,21 +1760,50 @@ ErrorOr<BrowserWindow*> Application::switch_space(BrowserWindow& origin, SpaceId
+     return &workspace;
+ }
+ 
+-ErrorOr<void> Application::switch_profile(BrowserWindow& origin, ByteString const& name, ByteString const& identity)
++ErrorOr<void> Application::rename_space(BrowserWindow& workspace, String name)
+ {
+-    auto* context = m_profiles.find(identity);
+-    if (!context) {
+-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
+-        TRY(connect_to_hub(m_arguments_for_qt, name));
+-        context = m_profiles.find(identity);
+-        if (!context)
+-            return Error::from_string_literal("The profile returned an unexpected identity");
+-#else
+-        return Error::from_string_literal("Switching profiles requires the separate Hub process build");
+-#endif
++    if (!workspace.space_id().has_value())
++        return Error::from_string_literal("This window does not belong to a space");
++    auto key = space_storage_key(*workspace.space_id());
++    return workspace.session().rename_space(key.bytes_as_string_view(), move(name));
++}
++
++void Application::delete_space(BrowserWindow& workspace, Function<void(ErrorOr<void>)> on_complete)
++{
++    if (!workspace.space_id().has_value() || workspace.space_id()->uuid.isNull()) {
++        on_complete(Error::from_string_literal("Only additional spaces can be deleted"));
++        return;
+     }
+-    TRY(switch_space(origin, SpaceId::default_for(context->identity())));
+-    return {};
++    if (is_quit_in_progress() || workspace.profile_window().is_closing()) {
++        on_complete(Error::from_string_literal("The current window is closing"));
++        return;
++    }
++
++    auto weak_workspace = QPointer<BrowserWindow>(&workspace);
++    workspace.request_close_preflight([this, weak_workspace, on_complete = move(on_complete)](bool approved) mutable {
++        if (!approved || !weak_workspace)
++            return;
++        QTimer::singleShot(0, weak_workspace, [this, weak_workspace, on_complete = move(on_complete)] {
++            if (is_quit_in_progress() || weak_workspace->profile_window().is_closing() || !weak_workspace->is_window_close_approved())
++                return;
++            auto result = [&]() -> ErrorOr<void> {
++                auto const& id = *weak_workspace->space_id();
++                if (weak_workspace->profile_window().workspace_count() == 1)
++                    TRY(switch_space(*weak_workspace, SpaceId::default_for(id.profile_identity)));
++                if (!weak_workspace->is_window_close_approved())
++                    return Error::from_string_literal("A tab changed while the space was closing");
++                auto key = space_storage_key(id);
++                return weak_workspace->session().delete_space(key.bytes_as_string_view());
++            }();
++            if (result.is_error()) {
++                weak_workspace->cancel_window_close_preflight();
++                weak_workspace->bring_to_front();
++            } else {
++                weak_workspace->close_workspace();
++            }
++            on_complete(move(result));
++        });
++    });
+ }
+ 
+ void Application::set_active_window(BrowserWindow& window)
+diff --git a/UI/Qt/Application.h b/UI/Qt/Application.h
+index b3dc3aa81b4..9d5d6db1f1c 100644
+--- a/UI/Qt/Application.h
++++ b/UI/Qt/Application.h
+@@ -141,9 +141,10 @@ public:
+     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+     BrowserWindow& new_window(ProfileContext&, Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {});
+     BrowserWindow& new_startup_window(Vector<URL::URL> const&, WindowConfiguration const&);
+-    ErrorOr<SpaceId> create_space(BrowserWindow& origin, String name);
+-    ErrorOr<BrowserWindow*> switch_space(BrowserWindow& origin, SpaceId const&);
+-    ErrorOr<void> switch_profile(BrowserWindow&, ByteString const& name, ByteString const& identity);
++    ErrorOr<SpaceId> create_space(BrowserWindow& origin, String name, ByteString const& profile_identity, ByteString const& profile_name);
++    ErrorOr<BrowserWindow*> switch_space(BrowserWindow& origin, SpaceId const&, Optional<ByteString> const& profile_name = {});
++    ErrorOr<void> rename_space(BrowserWindow&, String name);
++    void delete_space(BrowserWindow&, Function<void(ErrorOr<void>)> on_complete);
+     WindowConfiguration configuration_for_new_window() const;
+     WindowConfiguration configuration_for_new_window(ProfileContext&) const;
+ 
+@@ -248,6 +249,7 @@ public:
+     virtual bool supports_private_browsing_windows() const override { return true; }
+ 
+ private:
++    ErrorOr<ProfileContext*> load_space_profile(ByteString const& identity, Optional<ByteString> const& name);
+     BrowserWindow& create_window(ProfileContext&, Vector<URL::URL> const&, WindowConfiguration const&, BrowserWindow::IsPopupWindow, WebView::IsPrivate, Optional<u64> hub_view_id, ShowWindow, Optional<Web::HTML::PreparedNavigationDescriptor>, Optional<SpaceId> = {}, Optional<SessionWindowId> = {});
+     BrowserWindow& new_workspace(ProfileWindow&, ProfileContext&, SpaceId, WebView::IsPrivate, SessionWindowId, Vector<URL::URL> const&);
+     void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow);
+diff --git a/UI/Qt/CMakeLists.txt b/UI/Qt/CMakeLists.txt
+index 7bbf9848b4a..4b51f7b2254 100644
+--- a/UI/Qt/CMakeLists.txt
++++ b/UI/Qt/CMakeLists.txt
+@@ -54,7 +54,7 @@ add_library(ladybird_impl STATIC
+     "${LADYBIRD_SOURCE_DIR}/../src/UI/ProfileContext.cpp"
+     "${LADYBIRD_SOURCE_DIR}/../src/UI/ProfileManager.cpp"
+     "${LADYBIRD_SOURCE_DIR}/../src/UI/ProfileWindow.cpp"
+-    "${LADYBIRD_SOURCE_DIR}/../src/UI/ProfileSwitcher.cpp"
++    "${LADYBIRD_SOURCE_DIR}/../src/UI/SpaceSwitcher.cpp"
+     PermissionPromptPopover.cpp
+     PictureInPictureWindow.cpp
+     PlainText.cpp
+diff --git a/UI/Qt/ChromeStyle.cpp b/UI/Qt/ChromeStyle.cpp
+index 29072dd46a8..7390e52d9a5 100644
+--- a/UI/Qt/ChromeStyle.cpp
++++ b/UI/Qt/ChromeStyle.cpp
+@@ -1163,6 +1163,29 @@ QToolButton#LadybirdVerticalTabsToggleButton {{
+     padding: 0;
+ }}
+ 
++QToolButton#ModoSpaceSwitcher {{
++    color: {4};
++    background: transparent;
++    border: 1px solid {7};
++    border-radius: 8px;
++    padding: 0 7px;
++}}
++
++QToolButton#ModoSpaceSwitcher:hover,
++QToolButton#ModoSpaceSwitcher:focus {{
++    background: {1};
++    border-color: {3};
++}}
++
++QToolButton#ModoSpaceSwitcher:pressed {{
++    background: {2};
++}}
++
++QToolButton#ModoSpaceSwitcher::menu-indicator {{
++    subcontrol-origin: padding;
++    subcontrol-position: center right;
++}}
++
+ QWidget#LadybirdVerticalTabsResizeHandle {{
+     background: transparent;
+     border: 0;
+diff --git a/UI/Qt/SessionStore.cpp b/UI/Qt/SessionStore.cpp
+index 458257ff23b..aabc58c0483 100644
+--- a/UI/Qt/SessionStore.cpp
++++ b/UI/Qt/SessionStore.cpp
+@@ -33,6 +33,7 @@ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_ROOTS_VERSION = 12u;
+ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_AGAIN_VERSION = 13u;
+ static constexpr u32 SESSIONS_SCHEMA_SPACES_VERSION = 14u;
+ static constexpr size_t MAX_SPACE_NAME_BYTES = 1024;
++static constexpr auto SELECT_SPACES = "SELECT id, name, sort_order, window_id FROM Spaces ORDER BY sort_order, id;"sv;
+ 
+ // After this many unclean exits in a row, launch restore stops, so a session that crashes the browser doesn't restore
+ // into the same crash every time.
+@@ -396,8 +397,9 @@ ErrorOr<SessionStore::PersistedStorage> SessionStore::PersistedStorage::create(D
+     statements.delete_empty_sessions = TRY(database.prepare_statement("DELETE FROM Sessions WHERE NOT EXISTS (SELECT 1 FROM SessionTabs WHERE session_id = Sessions.id);"sv));
+     statements.select_lifecycle = TRY(database.prepare_statement("SELECT clean_exit, consecutive_unclean_exits, restart FROM SessionLifecycle WHERE id = 1;"sv));
+     statements.write_lifecycle = TRY(database.prepare_statement("INSERT INTO SessionLifecycle (id, clean_exit, consecutive_unclean_exits, restart) VALUES (1, :clean_exit, :consecutive_unclean_exits, :restart) ON CONFLICT (id) DO UPDATE SET clean_exit = excluded.clean_exit, consecutive_unclean_exits = excluded.consecutive_unclean_exits, restart = excluded.restart;"sv));
+-    statements.read_spaces = TRY(database.prepare_statement("SELECT id, name, sort_order, window_id FROM Spaces ORDER BY sort_order, id;"sv));
++    statements.read_spaces = TRY(database.prepare_statement(SELECT_SPACES));
+     statements.write_space = TRY(database.prepare_statement("INSERT INTO Spaces (id, name, sort_order) VALUES (:id, :name, :sort_order) ON CONFLICT (id) DO UPDATE SET name = excluded.name;"sv));
++    statements.delete_space = TRY(database.prepare_statement("DELETE FROM Spaces WHERE id = :id;"sv));
+     statements.attach_space_window = TRY(database.prepare_statement("UPDATE Spaces SET window_id = :window_id WHERE id = :id;"sv));
+     statements.transfer_space_window = TRY(database.prepare_statement("UPDATE Spaces SET window_id = :to WHERE window_id = :from;"sv));
+     statements.unlink_closed_space_windows = TRY(database.prepare_statement("UPDATE Spaces SET window_id = NULL WHERE window_id IN (SELECT id FROM Sessions WHERE kind != :open_window_kind);"sv));
+@@ -791,11 +793,11 @@ ErrorOr<void> SessionStore::PersistedStorage::insert_open_window(SessionWindowId
+     });
+ }
+ 
+-ErrorOr<Vector<SessionSpace>> SessionStore::PersistedStorage::read_spaces()
++ErrorOr<Vector<SessionSpace>> SessionStore::PersistedStorage::read_spaces(Database::Database& database, Database::StatementID statement)
+ {
+     Vector<SessionSpace> spaces;
+-    TRY(database->try_execute_bound_statement(
+-        statements.read_spaces,
++    TRY(database.try_execute_bound_statement(
++        statement,
+         [](auto&) -> ErrorOr<void> { return {}; },
+         [&](Database::ResultRow& row) -> ErrorOr<void> {
+             spaces.append({
+@@ -809,6 +811,14 @@ ErrorOr<Vector<SessionSpace>> SessionStore::PersistedStorage::read_spaces()
+     return spaces;
+ }
+ 
++ErrorOr<Vector<SessionSpace>> SessionStore::read_space_catalog(ByteString const& profile_data_directory)
++{
++    auto database = TRY(Database::Database::open_read_only(profile_data_directory, "Sessions"sv));
++    if (!TRY(database->table_exists("Spaces"sv)))
++        return Vector<SessionSpace> {};
++    return PersistedStorage::read_spaces(database, TRY(database->prepare_statement(SELECT_SPACES)));
++}
++
+ ErrorOr<void> SessionStore::PersistedStorage::write_space(SessionSpace const& space)
+ {
+     return database->try_execute_bound_statement(statements.write_space, [&](auto& bind) -> ErrorOr<void> {
+@@ -818,6 +828,18 @@ ErrorOr<void> SessionStore::PersistedStorage::write_space(SessionSpace const& sp
+     });
+ }
+ 
++ErrorOr<void> SessionStore::PersistedStorage::delete_space(SessionSpace const& space)
++{
++    return database->transaction([&]() -> ErrorOr<void> {
++        TRY(database->try_execute_bound_statement(statements.delete_space, [&](auto& bind) -> ErrorOr<void> {
++            return bind("id"sv, space.id);
++        }));
++        if (space.window_id.has_value())
++            TRY(delete_session_rows(*space.window_id));
++        return {};
++    });
++}
++
+ ErrorOr<void> SessionStore::PersistedStorage::attach_space_window(String const& space_id, SessionWindowId window_id)
+ {
+     return database->try_execute_bound_statement(statements.attach_space_window, [&](auto& bind) -> ErrorOr<void> {
+@@ -1692,7 +1714,7 @@ ErrorOr<void> SessionStore::run_startup_recovery(UnixDateTime recovered_at, Sess
+     }
+ 
+     m_transient_storage.set_closed_units(TRY(m_persisted_storage->load_closed_units()));
+-    m_spaces = TRY(m_persisted_storage->read_spaces());
++    m_spaces = TRY(PersistedStorage::read_spaces(m_persisted_storage->database, m_persisted_storage->statements.read_spaces));
+     return {};
+ }
+ 
+@@ -1853,8 +1875,7 @@ ErrorOr<void> SessionStore::create_space(String id, String name)
+ {
+     if (id.bytes_as_string_view().length() != 36 || find_space(id.bytes_as_string_view()))
+         return Error::from_string_literal("Invalid or duplicate space ID");
+-    if (name.is_empty() || name.bytes_as_string_view().length() > MAX_SPACE_NAME_BYTES)
+-        return Error::from_string_literal("Invalid space name");
++    TRY(validate_space_name(name, id.bytes_as_string_view()));
+     auto previous_order = m_spaces.is_empty() ? 0 : m_spaces.last().sort_order;
+     if (previous_order == NumericLimits<i64>::max())
+         return Error::from_string_literal("Space order is exhausted");
+@@ -1865,6 +1886,55 @@ ErrorOr<void> SessionStore::create_space(String id, String name)
+     return {};
+ }
+ 
++ErrorOr<void> SessionStore::validate_space_name(String const& name, StringView id) const
++{
++    if (name.is_empty() || name.bytes_as_string_view().length() > MAX_SPACE_NAME_BYTES)
++        return Error::from_string_literal("Enter a space name between 1 and 1024 bytes");
++    for (auto const& space : m_spaces) {
++        if (space.id != id && space.name == name)
++            return Error::from_string_literal("A space with that name already exists in this profile");
++    }
++    return {};
++}
++
++ErrorOr<void> SessionStore::rename_space(StringView id, String name)
++{
++    TRY(validate_space_name(name, id));
++    for (auto& space : m_spaces) {
++        if (space.id != id)
++            continue;
++        auto updated = space;
++        updated.name = move(name);
++        if (m_persisted_storage.has_value())
++            TRY(m_persisted_storage->write_space(updated));
++        space.name = move(updated.name);
++        return {};
++    }
++    return Error::from_string_literal("The space no longer exists");
++}
++
++ErrorOr<void> SessionStore::delete_space(StringView id)
++{
++    if (id == default_space_id)
++        return Error::from_string_literal("The default space cannot be deleted");
++    auto index = m_spaces.find_first_index_if([&](auto const& space) { return space.id == id; });
++    if (!index.has_value())
++        return Error::from_string_literal("The space no longer exists");
++    auto const& space = m_spaces[*index];
++    if (m_persisted_storage.has_value()) {
++        // Commit any tab moves out of the space before cascading the deletion.
++        TRY(drain_window_metadata());
++        TRY(m_persisted_storage->delete_space(space));
++    }
++    if (auto window_id = space.window_id; window_id.has_value()) {
++        m_launch_plan.remove_all_matching([&](auto const& session) { return session.window_id == *window_id; });
++        m_pending_tab_closes.remove_all_matching([&](auto const& pending) { return pending.tab.window_id == *window_id; });
++        m_transient_storage.remove_window(*window_id);
++    }
++    m_spaces.remove(*index);
++    return {};
++}
++
+ ErrorOr<SessionWindowId> SessionStore::window_opened(Optional<StringView> space_id)
+ {
+     auto space_index = space_id.has_value() ? m_spaces.find_first_index_if([&](auto const& space) { return space.id == *space_id; }) : Optional<size_t> {};
+diff --git a/UI/Qt/SessionStore.h b/UI/Qt/SessionStore.h
+index a6432808b72..63ae6a7b44d 100644
+--- a/UI/Qt/SessionStore.h
++++ b/UI/Qt/SessionStore.h
+@@ -163,8 +163,11 @@ public:
+     ~SessionStore();
+ 
+     static constexpr auto default_space_id = "default"sv;
++    static ErrorOr<Vector<SessionSpace>> read_space_catalog(ByteString const& profile_data_directory);
+     ErrorOr<void> ensure_default_space(String name);
+     ErrorOr<void> create_space(String id, String name);
++    ErrorOr<void> rename_space(StringView id, String name);
++    ErrorOr<void> delete_space(StringView id);
+     Vector<SessionSpace> const& spaces() const { return m_spaces; }
+     SessionSpace const* find_space(StringView id) const;
+     SessionSpace const* space_for_window(SessionWindowId) const;
+@@ -281,6 +284,7 @@ private:
+         Database::StatementID write_lifecycle;
+         Database::StatementID read_spaces;
+         Database::StatementID write_space;
++        Database::StatementID delete_space;
+         Database::StatementID attach_space_window;
+         Database::StatementID transfer_space_window;
+         Database::StatementID unlink_closed_space_windows;
+@@ -446,8 +450,9 @@ private:
+         static ErrorOr<PersistedStorage> create(Database::Database&);
+ 
+         ErrorOr<void> insert_open_window(SessionWindowId);
+-        ErrorOr<Vector<SessionSpace>> read_spaces();
++        static ErrorOr<Vector<SessionSpace>> read_spaces(Database::Database&, Database::StatementID);
+         ErrorOr<void> write_space(SessionSpace const&);
++        ErrorOr<void> delete_space(SessionSpace const&);
+         ErrorOr<void> attach_space_window(String const& space_id, SessionWindowId);
+         ErrorOr<void> transfer_space_window(SessionWindowId from, SessionWindowId to);
+         ErrorOr<void> open_tab(OpenTabWrite const&);
+@@ -572,6 +577,7 @@ private:
+     explicit SessionStore(Optional<PersistedStorage>);
+ 
+     ErrorOr<void> run_startup_recovery(UnixDateTime recovered_at, SessionLaunchPolicy);
++    ErrorOr<void> validate_space_name(String const&, StringView id) const;
+     ErrorOr<void> flush_tab(SessionTabId, OpenTab const&);
+     ErrorOr<void> drain_window_metadata();
+     WindowMetadataWrite window_metadata_write(SessionWindowId, OpenWindow const&) const;

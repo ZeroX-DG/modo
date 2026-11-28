@@ -44,7 +44,7 @@ def run_case(shutdown):
         preferences = configparser.ConfigParser()
         preferences.read(window_settings)
         assert preferences.getint("sidebar", "expandedWidth") == 330
-        for name, space_names in [("work", ["work", "Project"]), ("personal", ["personal"])]:
+        for name, expected_spaces in [("work", [("work", 2), ("Project", 2)]), ("personal", [("personal", 2), ("Travel", 1)])]:
             with sqlite3.connect(root / "data" / "Ladybird" / "Profiles" / name / "Sessions.db") as database:
                 assert database.execute("PRAGMA quick_check").fetchone()[0] == "ok"
                 assert database.execute("SELECT clean_exit FROM SessionLifecycle WHERE id = 1").fetchone()[0] == 1
@@ -53,7 +53,8 @@ def run_case(shutdown):
                     "JOIN SessionTabs ON SessionTabs.session_id = Spaces.window_id "
                     "GROUP BY Spaces.id ORDER BY Spaces.sort_order"
                 )
-                assert list(sessions) == [(space_name, 2) for space_name in space_names]
+                assert list(sessions) == expected_spaces
+                assert database.execute("SELECT count(*) FROM Spaces").fetchone()[0] == len(expected_spaces)
                 if name == "work":
                     project_tabs = database.execute(
                         "SELECT active_url, pinned FROM SessionTabs "
@@ -65,7 +66,6 @@ def run_case(shutdown):
 
         environment.pop("MODO_PROFILE_WINDOW_SIGNAL_SHUTDOWN", None)
         environment["MODO_PROFILE_WINDOW_RESTORE"] = "1"
-        environment["MODO_PROFILE_WINDOW_PERSONAL_ID"] = str((root / "data" / "Ladybird" / "Profiles" / "personal").resolve())
         try:
             restored = subprocess.run([sys.argv[1], "--profile", "work"], env=environment, capture_output=True, text=True, timeout=45)
         except subprocess.TimeoutExpired as error:

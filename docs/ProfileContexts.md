@@ -47,16 +47,17 @@ from an earlier canceled reset.
 Each workspace keeps its own tabs, sidebar, toolbar, profile context, and session
 window ID. Workspaces are keyed within the frame by space ID. Each profile has
 a default space, and additional spaces in the same profile share its context
-and Hub. The profile circles activate default spaces in the current frame or
-focus their existing frame. Ordinary windows have independent sessions.
+and Hub. The sidebar's emoji buttons activate a space in the current frame or
+focus its existing frame. Ordinary windows have independent sessions.
 The selected profile's UI rebinds the shared keyboard actions, while background
 views and asynchronous replies keep their original context. Window movement,
 geometry, fullscreen, and native activation belong to the frame. Closing the
 frame checks every workspace; quitting saves all loaded profiles' stores.
 
-The first click on an unloaded named profile starts another Hub, registers its
-context, initializes its stores and actions, and opens its default space. Later
-clicks reuse it. Each loaded Hub remains alive while the UI is running.
+The sidebar reads saved space names from unloaded named profiles with a
+read-only connection. Selecting one of those spaces starts its profile's
+Hub, registers its context, and restores the selected space. Later selections
+reuse the context. Each loaded Hub remains alive while the UI is running.
 
 Each profile's Sessions database saves space IDs, names, order, and a link to the
 space's window session. The migration assigns the most recently active legacy
@@ -94,12 +95,12 @@ ladybird/Build/release/bin/TestUIQt --suite ProfileManager
 ladybird/Build/release/bin/TestUIQt --suite ProfileRouting
 ```
 
-The native integration test clicks the actual circle buttons, checks that both
-Hubs stay connected, and opens Settings in the selected profile. It creates a
-second Work space and verifies that all three workspaces keep their tabs in the
-same native window. Its runner isolates browser data, verifies both shutdown
-paths, and relaunches to check tab order, pin state, and the active tab after
-switching into the restored space. Run it on a desktop session:
+The native integration test switches spaces in the expanded sidebar and compact
+rail, checks that both Hubs stay connected, and opens Settings in the selected
+profile. It creates spaces in both profiles, renames one, and exercises both
+choices in the delete confirmation. Its runner isolates browser data, verifies
+both shutdown paths, and relaunches to check tab order, pin state, and the active
+tab after switching into a restored space. Run it on a desktop session:
 
 ```sh
 cmake --build ladybird/Build/release --target TestProfileWindow

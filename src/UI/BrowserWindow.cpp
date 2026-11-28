@@ -343,6 +343,7 @@ BrowserWindow::BrowserWindow(ProfileContext& profile, ProfileWindow& frame, Opti
     , m_profile_window(frame)
     , m_space_id(AK::move(space_id))
     , m_is_private(is_private)
+    , m_session_window_id(session_window_id)
     , m_tabs_container(new TabWidget(*this, is_private))
     , m_is_popup_window(is_popup_window)
 {
@@ -354,9 +355,7 @@ BrowserWindow::BrowserWindow(ProfileContext& profile, ProfileWindow& frame, Opti
     // NB: The toolbar is made before the rest of the window, so it learns of the session's downloads once it is all here.
     toolbar().update_downloads_button();
 
-    if (session_window_id.has_value())
-        m_session_window_id = session_window_id;
-    else
+    if (!session_window_id.has_value())
         register_window_with_session_store();
 
 #if defined(AK_OS_MACOS)
